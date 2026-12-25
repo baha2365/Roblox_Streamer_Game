@@ -1,0 +1,14 @@
+# Roblox Studio lock and autosave files
+*.lock
+*_AutoRecovery_*.rbxl
+
+# Editor and system files
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Secrets
+.env
