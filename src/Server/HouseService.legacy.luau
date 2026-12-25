@@ -96,3 +96,4 @@ Remotes.EditHouse.OnServerInvoke = function(_player, action: any, ...)
 	end
 	return edit(...)
 end
+ 
