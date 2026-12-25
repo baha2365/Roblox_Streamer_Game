@@ -473,7 +473,7 @@ function BuildMode.start()
 	highlight.Name = "BuildHighlight"
 	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
 	highlight.Enabled = false
-	highlight.Parent = playerGui
+	highlight.Parent = workspace -- PlayerGui is cleared when the character restarts
 
 	HouseClient.start()
 
