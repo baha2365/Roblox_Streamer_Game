@@ -35,5 +35,22 @@ return {
 		-- rings around the click are searched for a reachable spot.
 		SearchRadii = { 2, 4, 6 },
 		SearchDirections = 8,
+		-- Used when there's no way with AgentRadius, such as between a sofa and
+		-- its coffee table.
+		TightRadius = 1,
+	},
+
+	Interactions = {
+		MoveTime = 0.4, -- seconds to sit down, lie down or get up
+		SlideTime = 0.35, -- seconds to pull a chair up to the desk
+		MaxDistance = 12, -- studs from which you can start using an item
+	},
+
+	-- To use your own animation, publish it and put its id here. The originals
+	-- are in ServerStorage.AnimationSources.
+	Animations = {
+		Sit = "rbxassetid://94613268776174",
+		Lie = "rbxassetid://87108286177052",
+		Type = "rbxassetid://118036719920657",
 	},
 }

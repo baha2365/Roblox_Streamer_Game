@@ -17,15 +17,19 @@ local OK_COLOR = Color3.fromRGB(120, 230, 120)
 local BLOCKED_COLOR = Color3.fromRGB(235, 90, 90)
 
 local player = Players.LocalPlayer
-local path = PathfindingService:CreatePath({
-	AgentRadius = Config.AgentRadius,
-	AgentHeight = Config.AgentHeight,
-	AgentCanJump = false,
-	-- Furniture carries an invisible NavBlocker part with this label, so nobody
-	-- walks over low tables.
-	Costs = { Furniture = math.huge },
-	WaypointSpacing = math.huge, -- only corners
-})
+local function createPath(radius: number): Path
+	return PathfindingService:CreatePath({
+		AgentRadius = radius,
+		AgentHeight = Config.AgentHeight,
+		AgentCanJump = false,
+		-- Furniture carries an invisible NavBlocker part with this label, so nobody
+		-- walks over low tables.
+		Costs = { Furniture = math.huge },
+		WaypointSpacing = math.huge, -- only corners
+	})
+end
+local widePath = createPath(Config.AgentRadius)
+local tightPath = createPath(Config.TightRadius)
 
 local ClickToMove = {}
 
@@ -36,10 +40,12 @@ type Walk = {
 	bestDistance: number,
 	lastProgress: number,
 	retries: number,
+	onArrive: (() -> ())?,
 }
 local walk: Walk? = nil
 local enabled = true
 local requestId = 0 -- a newer click cancels older path requests
+local clickHandler: ((RaycastResult) -> boolean)? = nil
 
 local function getBody(): (Humanoid?, BasePart?)
 	local character = player.Character
@@ -71,13 +77,13 @@ local function raycastFromScreen(screenPosition: Vector2 | Vector3): RaycastResu
 	return workspace:Raycast(ray.Origin, ray.Direction * RAY_LENGTH, params)
 end
 
-local function showMarker(position: Vector3, color: Color3)
+function ClickToMove.showMarker(position: Vector3, reachable: boolean)
 	local marker = Instance.new("Part")
 	marker.Name = "ClickMarker"
 	marker.Shape = Enum.PartType.Cylinder
 	marker.Size = Vector3.new(0.1, 2.4, 2.4)
 	marker.CFrame = CFrame.new(position + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0, math.rad(90))
-	marker.Color = color
+	marker.Color = if reachable then OK_COLOR else BLOCKED_COLOR
 	marker.Material = Enum.Material.Neon
 	marker.Transparency = 0.3
 	marker.Anchored = true
@@ -97,7 +103,7 @@ local function showMarker(position: Vector3, color: Color3)
 	tween:Play()
 end
 
-local function computePath(from: Vector3, to: Vector3): { Vector3 }?
+local function computePath(path: Path, from: Vector3, to: Vector3): { Vector3 }?
 	local ok = pcall(function()
 		path:ComputeAsync(from, to)
 	end)
@@ -136,8 +142,8 @@ local function isOnFurniture(point: Vector3): boolean
 end
 
 -- Path to the clicked point, or to the closest reachable spot around it.
-local function findPath(from: Vector3, clicked: Vector3, id: number): { Vector3 }?
-	local points = if isOnFurniture(clicked) then nil else computePath(from, clicked)
+local function findPath(path: Path, from: Vector3, clicked: Vector3, id: number): { Vector3 }?
+	local points = if isOnFurniture(clicked) then nil else computePath(path, from, clicked)
 	if points then
 		return points
 	end
@@ -160,7 +166,7 @@ local function findPath(from: Vector3, clicked: Vector3, id: number): { Vector3 
 			if id ~= requestId then
 				return nil
 			end
-			points = computePath(from, candidate)
+			points = computePath(path, from, candidate)
 			if points then
 				return points
 			end
@@ -186,17 +192,68 @@ function ClickToMove.setEnabled(value: boolean)
 	end
 end
 
--- Walks to a world position. Returns whether there is a way to get there, and
--- the spot where the character will stop.
-function ClickToMove.walkTo(position: Vector3, retries: number?): (boolean, Vector3)
-	requestId += 1
-	local id = requestId
+-- Gets every click on the world before the character walks. If it returns true,
+-- the click is dealt with.
+function ClickToMove.setClickHandler(handler: (RaycastResult) -> boolean)
+	clickHandler = handler
+end
+
+-- Where the character touches the ground, or nil without a living character.
+function ClickToMove.getFeet(): Vector3?
 	local humanoid, root = getBody()
 	if not humanoid or not root then
+		return nil
+	end
+	return root.Position - Vector3.new(0, root.Size.Y / 2 + humanoid.HipHeight - 0.2, 0)
+end
+
+local function follow(points: { Vector3 }, retries: number, onArrive: (() -> ())?)
+	walk = {
+		points = points,
+		index = math.min(2, #points), -- the first point is where we stand
+		bestDistance = math.huge,
+		lastProgress = os.clock(),
+		retries = retries,
+		onArrive = onArrive,
+	}
+end
+
+-- Walks to the first of these places that can be reached, then calls onArrive.
+-- Any other walk or stop cancels that. Returns false if there is no way.
+function ClickToMove.walkToFirst(places: { Vector3 }, onArrive: () -> ()): boolean
+	requestId += 1
+	local id = requestId
+	local feet = ClickToMove.getFeet()
+	if not feet or not enabled then
+		return false
+	end
+	for _, place in places do
+		local points = computePath(widePath, feet, place) or computePath(tightPath, feet, place)
+		if id ~= requestId then
+			return true -- replaced by a newer click
+		end
+		if points then
+			follow(points, 0, onArrive)
+			return true
+		end
+	end
+	ClickToMove.stop()
+	return false
+end
+
+-- Walks to a world position. Returns whether there is a way to get there, and
+-- the spot where the character will stop.
+function ClickToMove.walkTo(position: Vector3, retries: number?, onArrive: (() -> ())?): (boolean, Vector3)
+	requestId += 1
+	local id = requestId
+	local feet = ClickToMove.getFeet()
+	if not feet then
 		return false, position
 	end
-	local feet = root.Position - Vector3.new(0, root.Size.Y / 2 + humanoid.HipHeight - 0.2, 0)
-	local points = findPath(feet, position, id)
+	local points = findPath(widePath, feet, position, id)
+	if not points and id == requestId then
+		points = findPath(tightPath, feet, position, id)
+	end
 	if id ~= requestId then
 		return true, position -- replaced by a newer click
 	end
@@ -204,13 +261,7 @@ function ClickToMove.walkTo(position: Vector3, retries: number?): (boolean, Vect
 		ClickToMove.stop()
 		return false, position
 	end
-	walk = {
-		points = points,
-		index = math.min(2, #points), -- the first point is where we stand
-		bestDistance = math.huge,
-		lastProgress = os.clock(),
-		retries = retries or 0,
-	}
+	follow(points, retries or 0, onArrive)
 	local last = points[#points]
 	return true, Vector3.new(last.X, feet.Y, last.Z)
 end
@@ -233,6 +284,9 @@ local function step()
 	if distance < (if isLast then Config.ArriveDistance else Config.CornerDistance) then
 		if isLast then
 			ClickToMove.stop()
+			if active.onArrive then
+				task.spawn(active.onArrive)
+			end
 			return
 		end
 		active.index += 1
@@ -250,7 +304,7 @@ local function step()
 			ClickToMove.stop()
 		else
 			walk = nil
-			task.spawn(ClickToMove.walkTo, active.points[#active.points], active.retries + 1)
+			task.spawn(ClickToMove.walkTo, active.points[#active.points], active.retries + 1, active.onArrive)
 		end
 		return
 	end
@@ -266,8 +320,11 @@ local function onPointer(screenPosition: Vector2 | Vector3)
 	if not hit then
 		return
 	end
+	if clickHandler and clickHandler(hit) or not enabled then
+		return -- used an item, or build mode opened meanwhile
+	end
 	local reachable, destination = ClickToMove.walkTo(hit.Position + hit.Normal * 0.2)
-	showMarker(destination, if reachable then OK_COLOR else BLOCKED_COLOR)
+	ClickToMove.showMarker(destination, reachable)
 end
 
 function ClickToMove.start()

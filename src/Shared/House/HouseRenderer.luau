@@ -166,15 +166,25 @@ local function renderPath(folder: Instance, state: HousePlan.State)
 	strip("PathTurn", math.min(doorX, GATE_X) - half, math.max(doorX, GATE_X) + half, turnZ, GATE_Z, 0.25)
 end
 
-local function renderItem(folder: Instance, state: HousePlan.State, id: string)
-	local item = state.items[id]
-	local model = folder:FindFirstChild(id) :: Model?
-	if not model then
-		return
+-- Where an item's model belongs, or nil if the house has no such item.
+function HouseRenderer.getItemPivot(mapPivot: CFrame, state: HousePlan.State, model: Model): CFrame?
+	local item = state.items[model.Name]
+	if not item then
+		return nil
 	end
-	local pivot = origin
+	return mapPivot
 		* CFrame.new(item.x, HousePlan.getItemY(state, item), item.z)
 		* CFrame.Angles(0, math.rad(item.rot), 0)
+		-- A chair in use may be pulled up to the desk (see Server.Interactions).
+		* (model:GetAttribute("Slide") or CFrame.identity)
+end
+
+local function renderItem(folder: Instance, state: HousePlan.State, id: string)
+	local model = folder:FindFirstChild(id) :: Model?
+	local pivot = model and HouseRenderer.getItemPivot(origin, state, model)
+	if not model or not pivot then
+		return
+	end
 	if not model:GetPivot():FuzzyEq(pivot, 0.001) then
 		model:PivotTo(pivot)
 	end

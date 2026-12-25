@@ -10,6 +10,8 @@ local HousePlan = require(ReplicatedStorage.Shared.House.HousePlan)
 local CameraController = require(script.Parent.CameraController)
 local ClickToMove = require(script.Parent.ClickToMove)
 local HouseClient = require(script.Parent.HouseClient)
+local Toast = require(script.Parent.Toast)
+local UseItems = require(script.Parent.UseItems)
 local WallArrows = require(script.Parent.WallArrows)
 local WallCutaway = require(script.Parent.WallCutaway)
 
@@ -22,10 +24,9 @@ local CLICK_PIXELS = 8 -- moving less than this is a click, not a drag
 local LIFT = 0.25 -- studs a carried item floats above the floor
 local GOOD_COLOR = Color3.new(1, 1, 1)
 local BAD_COLOR = Color3.fromRGB(235, 80, 80)
-local TOAST_TIME = 2.5
 
 local HINTS = {
-	live = "Click: walk   |   WASD or middle drag: move camera   |   Q/E or right drag: rotate   |   Wheel: zoom   |   F: find me   |   B: build",
+	live = "Click: walk or use furniture   |   WASD or middle drag: move camera   |   Q/E or right drag: rotate   |   Wheel: zoom   |   F: find me   |   B: build",
 	idle = "Click a wall to show its arrows   |   Click furniture to pick it up   |   B: back to playing",
 	arrows = "Drag a white arrow to move that wall   |   Click elsewhere to hide the arrows   |   B: back to playing",
 	carry = "Click: put down   |   R or , . : turn   |   X: put back",
@@ -69,21 +70,8 @@ local activeTouch: InputObject? = nil
 
 local gui: any
 local highlight: Highlight
-local toastId = 0
 
 ---------------------------------------------------------------- helpers
-
-local function showToast(text: string)
-	toastId += 1
-	local id = toastId
-	gui.Toast.Text = text
-	gui.Toast.Visible = true
-	task.delay(TOAST_TIME, function()
-		if id == toastId then
-			gui.Toast.Visible = false
-		end
-	end)
-end
 
 local function updateHud()
 	local hint = gui.Parent.CameraHud.Hint
@@ -191,7 +179,7 @@ local function updateWallDrag(drag: WallDrag)
 	local reason
 	drag.preview, reason = HousePlan.moveWall(drag.base, drag.grab.wall, target)
 	if reason and reason ~= drag.reason then
-		showToast(reason)
+		Toast.show(reason)
 	end
 	drag.reason = reason
 	HouseClient.preview(drag.preview)
@@ -207,7 +195,7 @@ local function endWallDrag(drag: WallDrag)
 	end
 	local ok, reason = HouseClient.commit(drag.preview, "moveWall", drag.grab.wall, position)
 	if not ok then
-		showToast(reason or "That didn't work")
+		Toast.show(reason or "That didn't work")
 	end
 end
 
@@ -341,7 +329,7 @@ end
 
 local function putDown(item: Carry)
 	if item.reason then
-		showToast(item.reason)
+		Toast.show(item.reason)
 		return -- keep holding it
 	end
 	letGo(item)
@@ -349,7 +337,7 @@ local function putDown(item: Carry)
 	local ok, reason =
 		HouseClient.commit(item.preview, "moveItem", item.id, item.x, item.z, item.rot, item.on)
 	if not ok then
-		showToast(reason or "That didn't work")
+		Toast.show(reason or "That didn't work")
 	end
 end
 
@@ -470,6 +458,9 @@ function BuildMode.setActive(value: boolean)
 	active = value
 	buildContext.Enabled = value
 	ClickToMove.setEnabled(not value)
+	if value then
+		task.spawn(UseItems.cancel) -- get off the furniture before moving it
+	end
 	updateHud()
 end
 

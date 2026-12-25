@@ -11,6 +11,7 @@ local House = ReplicatedStorage.Shared.House
 local HousePlan = require(House.HousePlan)
 local HouseRenderer = require(House.HouseRenderer)
 local StarterHouse = require(House.StarterHouse)
+local Interactions = require(script.Parent.Interactions)
 local Remotes = ReplicatedStorage.Remotes
 
 local BODY_RADIUS = 1.2
@@ -31,7 +32,7 @@ local function freeCharacters()
 	for _, player in Players:GetPlayers() do
 		local character = player.Character
 		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if character and root then
+		if character and root and not Interactions.isUsing(player) then
 			local origin = map:GetPivot()
 			local position = origin:PointToObjectSpace(root.Position)
 			local x, z = HousePlan.findFreeSpot(state, position.X, position.Z, BODY_RADIUS)
@@ -44,7 +45,9 @@ local function freeCharacters()
 end
 
 local function commit(newState: HousePlan.State)
+	local before = state
 	state = newState
+	Interactions.houseChanged(before, state)
 	HouseRenderer.render(map, state)
 	freeCharacters()
 	Remotes.HouseChanged:FireAllClients(state)
@@ -84,6 +87,10 @@ function edits.moveItem(id: any, x: any, z: any, rotation: any, on: any): (boole
 	commit(result)
 	return true
 end
+
+Interactions.start(map, function()
+	return state
+end)
 
 Remotes.GetHouse.OnServerInvoke = function()
 	return state
