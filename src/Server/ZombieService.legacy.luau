@@ -1,0 +1,401 @@
+--!strict
+-- Brings zombies into the world and walks each one to the nearest character,
+-- where it hits until the character dies.
+-- Living zombies carry the "Zombie" tag; ShootingService looks for that.
+local CollectionService = game:GetService("CollectionService")
+local PathfindingService = game:GetService("PathfindingService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
+
+local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
+local Config = GameConfig.Zombies
+local Movement = GameConfig.Movement
+
+local THINK_TIME = 0.1 -- seconds between decisions
+local REPATH_TIME = 1 -- the house can change, so paths are never kept long
+local REPATH_DISTANCE = 3 -- studs the character may move before a new path
+local CROWD_DISTANCE = 12 -- this close to the character, zombies keep apart
+local SPACING = 3 -- studs between those zombies
+local SURROUND_DISTANCE = 9 -- from here, one that is blocked walks around the others
+local EXTRA_REACH = 4 -- studs added when furniture keeps a zombie from coming closer
+local APPROACH_RADII = { 3, 5, 7 } -- where to stand when the character is on furniture
+local HIT_DELAY = 0.35 -- seconds from raising the arm to the hit
+local STUCK_TIME = 12 -- seconds without getting anywhere before it is replaced
+local BODY_TIME = 3 -- seconds a dead zombie stays
+local PUSH_SPEED = 22 -- studs per second, from the last shot
+
+local template = ServerStorage.Zombies.Zombie :: Model
+local spawns = workspace:WaitForChild("ZombieSpawns")
+local folder = Instance.new("Folder")
+folder.Name = "Zombies"
+folder.Parent = workspace
+
+local alive = 0
+
+local function createPath(radius: number): Path
+	return PathfindingService:CreatePath({
+		AgentRadius = radius,
+		AgentHeight = Movement.AgentHeight,
+		AgentCanJump = false,
+		Costs = { Furniture = math.huge },
+		WaypointSpacing = math.huge, -- only corners
+	})
+end
+
+local function flat(v: Vector3): Vector3
+	return Vector3.new(v.X, 0, v.Z)
+end
+
+local function getTargets(): { BasePart }
+	local roots = {}
+	for _, player in Players:GetPlayers() do
+		local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		if humanoid and humanoid.Health > 0 and humanoid.RootPart then
+			table.insert(roots, humanoid.RootPart)
+		end
+	end
+	return roots
+end
+
+local function getNearest(position: Vector3): (BasePart?, number)
+	local nearest, distance = nil :: BasePart?, math.huge
+	for _, root in getTargets() do
+		local new = (root.Position - position).Magnitude
+		if new < distance then
+			nearest, distance = root, new
+		end
+	end
+	return nearest, distance
+end
+
+-- True if no wall stands between a zombie and a character.
+local function isOpen(from: Vector3, to: Vector3): boolean
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { workspace.TestMap.House.Walls }
+	return workspace:Raycast(from, to - from, params) == nil
+end
+
+-- True if another zombie stands right in front, closer to the character. Without
+-- this the ones behind would push the first one into the character.
+local function isBlocked(zombie: Model, root: BasePart, target: BasePart, distance: number): boolean
+	if distance > CROWD_DISTANCE then
+		return false
+	end
+	local ahead = flat(target.Position - root.Position).Unit
+	for _, other in CollectionService:GetTagged("Zombie") do
+		local otherRoot = other ~= zombie and other:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if otherRoot then
+			local offset = flat(otherRoot.Position - root.Position)
+			if offset.Magnitude < SPACING and offset:Dot(ahead) > 0.7 * offset.Magnitude then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function computePath(path: Path, from: Vector3, to: Vector3): { Vector3 }?
+	local ok = pcall(function()
+		path:ComputeAsync(from, to)
+	end)
+	if not ok or path.Status ~= Enum.PathStatus.Success then
+		return nil
+	end
+	local points = {}
+	for _, waypoint in path:GetWaypoints() do
+		table.insert(points, waypoint.Position)
+	end
+	return if #points > 0 then points else nil
+end
+
+local function getFeet(humanoid: Humanoid, root: BasePart): Vector3
+	return root.Position - Vector3.new(0, root.Size.Y / 2 + humanoid.HipHeight - 0.2, 0)
+end
+
+-- Walks one zombie until it dies.
+local function run(zombie: Model, humanoid: Humanoid, root: BasePart)
+	local animator = humanoid:FindFirstChildOfClass("Animator") or Instance.new("Animator", humanoid)
+	local function load(id: string): AnimationTrack
+		local animation = Instance.new("Animation")
+		animation.AnimationId = id
+		local track = animator:LoadAnimation(animation)
+		track.Looped = true
+		track.Priority = Enum.AnimationPriority.Movement
+		return track
+	end
+	local walkTrack = load(GameConfig.Animations.ZombieWalk)
+	local idleTrack = load(GameConfig.Animations.ZombieIdle)
+	idleTrack.Priority = Enum.AnimationPriority.Idle
+	idleTrack:Play()
+	local hitTrack = load(GameConfig.Animations.ZombieHit)
+	hitTrack.Priority = Enum.AnimationPriority.Action
+	hitTrack.Looped = false
+
+	local widePath = createPath(Movement.AgentRadius)
+	local tightPath = createPath(Movement.TightRadius)
+	local points: { Vector3 }? = nil
+	local index = 1
+	local goal = Vector3.zero -- where the character was when the path was made
+	local pathTime = -math.huge
+	local computing = false
+	local progressPosition = root.Position
+	local progressTime = os.clock()
+	local nextHit = math.huge -- while nobody is within reach
+	local side = if math.random() < 0.5 then 1 else -1 -- which way around others
+	local sideTries = 0
+
+	local approach = Vector3.zero -- the spot beside the character that worked last
+
+	local function findRoute(from: Vector3, to: Vector3): { Vector3 }?
+		local waist = Vector3.new(0, 2, 0)
+		-- A path to a spot inside furniture may end on the other side of a wall,
+		-- so check that the character can be reached from where it ends.
+		local function try(path: Path, offset: Vector3): { Vector3 }?
+			local route = computePath(path, from, to + offset)
+			local last = route and route[#route]
+			if last and flat(last - to).Magnitude < 7.5 and isOpen(last + waist, to + waist) then
+				return route
+			end
+			return nil
+		end
+		local route = try(widePath, Vector3.zero) or try(tightPath, Vector3.zero)
+		if not route and approach ~= Vector3.zero then
+			route = try(tightPath, approach)
+		end
+		if route then
+			return route
+		end
+		-- Furniture is in the way, so look for a free spot around the character.
+		for _, radius in APPROACH_RADII do
+			for i = 1, 8 do
+				local angle = i / 8 * 2 * math.pi
+				local offset = Vector3.new(math.cos(angle), 0, math.sin(angle)) * radius
+				if isOpen(to + offset + waist, to + waist) then
+					route = try(tightPath, offset)
+					if route then
+						approach = offset
+						return route
+					end
+				end
+			end
+		end
+		return nil
+	end
+
+	local function repath(to: Vector3)
+		computing = true
+		pathTime = os.clock()
+		goal = to
+		local from = getFeet(humanoid, root)
+		-- With no way there, it walks straight on.
+		local route = findRoute(from, to)
+		if not route then
+			route = { from, to }
+			pathTime = os.clock() + 2 -- searching everywhere is slow, so not too often
+		end
+		points = route
+		index = math.min(2, #route) -- the first point is where it stands
+		computing = false
+	end
+
+	local function move(direction: Vector3)
+		humanoid:Move(direction)
+		if direction.Magnitude > 0.1 then
+			if not walkTrack.IsPlaying then
+				walkTrack:Play(0.2, 1, Config.WalkAnimationSpeed)
+			end
+		elseif walkTrack.IsPlaying then
+			walkTrack:Stop(0.2)
+		end
+	end
+
+	local function hit(target: BasePart, reach: number)
+		hitTrack:Play(0.1)
+		task.wait(HIT_DELAY)
+		local victim = target.Parent and target.Parent:FindFirstChildOfClass("Humanoid")
+		-- The character may have stepped away, or shot the zombie, meanwhile.
+		if
+			victim
+			and humanoid.Health > 0
+			and zombie.Parent
+			and (target.Position - root.Position).Magnitude < reach + 1.5
+		then
+			victim:TakeDamage(Config.HitDamage)
+		end
+	end
+
+	while humanoid.Health > 0 and zombie.Parent do
+		local now = os.clock()
+		local target, distance = getNearest(root.Position)
+		local offset = if target then flat(target.Position - root.Position) else Vector3.zero
+		local isClear = target ~= nil and isOpen(root.Position, target.Position)
+		local arrived = points ~= nil and index > #points
+		local reach = Config.StopDistance + (if arrived then EXTRA_REACH else 0)
+		if not target or (distance < reach and isClear) then
+			-- Too slow to walk, but enough to keep turning to the character.
+			move(if offset.Magnitude > 0.5 then offset.Unit * 0.001 else Vector3.zero)
+			if not arrived then
+				points = nil
+			end
+			progressTime = now
+			if not target then
+				nextHit = math.huge
+			elseif nextHit == math.huge then
+				nextHit = now + 0.3
+			elseif now >= nextHit then
+				nextHit = now + Config.HitInterval
+				task.spawn(hit, target, reach)
+			end
+		elseif isClear and isBlocked(zombie, root, target, distance) then
+			-- Walk around the ones in front, so they surround the character. If
+			-- there is no way on either side, wait.
+			nextHit = math.huge
+			points = nil
+			if (root.Position - progressPosition).Magnitude > 2 then
+				progressPosition = root.Position
+				progressTime = now
+				sideTries = 0
+			elseif now - progressTime > 1 and sideTries < 2 then
+				side = -side
+				sideTries += 1
+				progressTime = now
+			end
+			if distance < SURROUND_DISTANCE and sideTries < 2 then
+				move((offset.Unit:Cross(Vector3.yAxis) * side + offset.Unit * 0.2).Unit)
+			else
+				move(offset.Unit * 0.001)
+				progressTime = now
+			end
+		else
+			nextHit = math.huge
+			sideTries = 0
+			local position = target.Position
+			local moved = (position - goal).Magnitude > REPATH_DISTANCE
+			local age = now - pathTime
+			if not computing and (age > REPATH_TIME or (moved and age > 0.3)) then
+				local targetHumanoid = (target.Parent :: Instance):FindFirstChildOfClass("Humanoid") :: Humanoid
+				task.spawn(repath, getFeet(targetHumanoid, target))
+			end
+			local direction = Vector3.zero
+			while points and index <= #points do
+				local step = flat(points[index] - root.Position)
+				if step.Magnitude > Movement.CornerDistance then
+					direction = step.Unit
+					break
+				end
+				index += 1
+			end
+			move(direction)
+
+			if (root.Position - progressPosition).Magnitude > 2 then
+				progressPosition = root.Position
+				progressTime = now
+			elseif now - progressTime > STUCK_TIME then
+				zombie:Destroy() -- shut in somewhere; another one will come
+				break
+			end
+		end
+		task.wait(THINK_TIME)
+	end
+
+	widePath:Destroy()
+	tightPath:Destroy()
+end
+
+-- The engine lets the joints go limp when a zombie dies. This gives the limbs
+-- something to land on and a push away from the shooter. Clients fade the body
+-- out when they see the "DeadZombie" tag.
+local function onDied(zombie: Model, root: BasePart)
+	zombie:RemoveTag("Zombie")
+	for _, part in zombie:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.CanQuery = false
+			part.CanCollide = part ~= root
+		end
+	end
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.Anchored = true -- invisible, and no longer part of the body
+	local torso = zombie:FindFirstChild("UpperTorso") :: BasePart?
+	local shooter = getNearest(root.Position)
+	if torso and shooter then
+		local away = flat(root.Position - shooter.Position)
+		if away.Magnitude > 0.1 then
+			torso:ApplyImpulse(away.Unit * torso.AssemblyMass * PUSH_SPEED)
+		end
+	end
+	zombie:AddTag("DeadZombie")
+	task.delay(BODY_TIME, zombie.Destroy, zombie)
+end
+
+local function pickSpawn(): BasePart?
+	local far, farthest, best = {}, nil :: BasePart?, 0
+	for _, part in spawns:GetChildren() do
+		if part:IsA("BasePart") then
+			local _, distance = getNearest(part.Position)
+			if distance >= Config.MinSpawnDistance then
+				table.insert(far, part)
+			end
+			if distance > best then
+				farthest, best = part, distance
+			end
+		end
+	end
+	return if #far > 0 then far[math.random(#far)] else farthest
+end
+
+local function spawnZombie()
+	local place = pickSpawn()
+	if not place then
+		return
+	end
+	local zombie = template:Clone()
+	local humanoid = zombie:FindFirstChildOfClass("Humanoid") :: Humanoid
+	local root = zombie:FindFirstChild("HumanoidRootPart") :: BasePart
+	humanoid.MaxHealth = Config.ShotsToKill -- every shot takes 1
+	humanoid.Health = Config.ShotsToKill
+	humanoid.WalkSpeed = Config.WalkSpeed
+	for _, state in { Enum.HumanoidStateType.Climbing, Enum.HumanoidStateType.Jumping } do
+		humanoid:SetStateEnabled(state, false) -- or they climb over each other
+	end
+
+	local ground = place.Position - Vector3.new(0, place.Size.Y / 2, 0)
+	local height = root.Size.Y / 2 + humanoid.HipHeight
+	local target = getNearest(ground)
+	local look = if target then flat(target.Position - ground) else Vector3.zAxis
+	local goal = CFrame.lookAlong(ground + Vector3.new(0, height + 0.1, 0), look)
+	zombie:PivotTo(goal * root.CFrame:ToObjectSpace(zombie:GetPivot()))
+
+	alive += 1
+	zombie.Destroying:Once(function()
+		alive -= 1
+	end)
+	humanoid.Died:Once(function()
+		onDied(zombie, root)
+	end)
+	zombie:AddTag("Zombie")
+	zombie.Parent = folder
+	root:SetNetworkOwner(nil) -- the server walks it, whoever is near
+	task.spawn(run, zombie, humanoid, root)
+end
+
+local playingSince: number? = nil
+local lastSpawn = -math.huge
+while true do
+	local now = os.clock()
+	if #getTargets() == 0 then
+		playingSince = nil
+	else
+		playingSince = playingSince or now
+		if
+			alive < Config.MaxAlive
+			and now - playingSince >= Config.FirstSpawnDelay
+			and now - lastSpawn >= Config.SpawnInterval
+		then
+			lastSpawn = now
+			spawnZombie()
+		end
+	end
+	task.wait(0.5)
+end

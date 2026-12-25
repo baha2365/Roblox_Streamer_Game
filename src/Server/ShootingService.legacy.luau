@@ -1,0 +1,133 @@
+--!strict
+-- Characters shoot by themselves: whoever holds the pistol aims at the nearest
+-- zombie in sight and fires until it falls. All of it is decided here. The
+-- AimTarget value in the character tells its player's client where to turn, and
+-- the Shot event tells every client what to draw (see Client.Shooting).
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Shared.GameConfig).Shooting
+local Shot = ReplicatedStorage.Remotes.Shot
+
+local THINK_TIME = 0.1
+local FACING = math.cos(math.rad(30)) -- how well the body must face the zombie
+
+type Aim = {
+	value: ObjectValue,
+	since: number, -- when this target was picked
+	nextShot: number,
+}
+local aims: { [Model]: Aim } = {}
+
+local function getAim(character: Model): Aim
+	local aim = aims[character]
+	if not aim then
+		local value = Instance.new("ObjectValue")
+		value.Name = "AimTarget"
+		value.Parent = character
+		aim = { value = value, since = 0, nextShot = 0 }
+		aims[character] = aim
+		character.Destroying:Once(function()
+			aims[character] = nil
+		end)
+	end
+	return aim
+end
+
+local function isAlive(zombie: Instance?): boolean
+	if not zombie or not zombie:HasTag("Zombie") or not zombie:IsDescendantOf(workspace) then
+		return false
+	end
+	local humanoid = zombie:FindFirstChildOfClass("Humanoid")
+	return humanoid ~= nil and humanoid.Health > 0
+end
+
+-- Walls, trees and furniture block the view. Windows don't, and neither do
+-- other characters or zombies.
+local function canSee(eye: Vector3, zombie: Model): boolean
+	local ignored: { Instance } = CollectionService:GetTagged("Zombie")
+	for _, player in Players:GetPlayers() do
+		if player.Character then
+			table.insert(ignored, player.Character)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	for _, name in { "Head", "UpperTorso" } do
+		local part = zombie:FindFirstChild(name) :: BasePart?
+		if part then
+			local through = table.clone(ignored)
+			for _ = 1, 6 do
+				params.FilterDescendantsInstances = through
+				local hit = workspace:Raycast(eye, part.Position - eye, params)
+				if not hit then
+					return true
+				elseif hit.Instance.Transparency < 0.5 then
+					break
+				end
+				table.insert(through, hit.Instance)
+			end
+		end
+	end
+	return false
+end
+
+local function findTarget(eye: Vector3, root: BasePart, current: Instance?): Model?
+	local best, bestDistance = nil :: Model?, Config.Range
+	for _, zombie in CollectionService:GetTagged("Zombie") do
+		if zombie:IsA("Model") and isAlive(zombie) then
+			local distance = (zombie:GetPivot().Position - root.Position).Magnitude
+			if zombie == current then
+				distance -= 6 -- finish one zombie before turning to another
+			end
+			if distance < bestDistance and canSee(eye, zombie) then
+				best, bestDistance = zombie, distance
+			end
+		end
+	end
+	return best
+end
+
+local function think(character: Model)
+	local aim = getAim(character)
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local root = humanoid and humanoid.RootPart
+	local head = character:FindFirstChild("Head") :: BasePart?
+	local pistol = character:FindFirstChild("Pistol")
+	if not humanoid or humanoid.Health <= 0 or not root or not head or not pistol then
+		aim.value.Value = nil -- the pistol is away while using furniture
+		return
+	end
+
+	local now = os.clock()
+	local target = findTarget(head.Position, root, aim.value.Value)
+	if target ~= aim.value.Value then
+		aim.value.Value = target
+		aim.since = now
+	end
+	if not target or now < aim.nextShot or now - aim.since < Config.AimTime then
+		return
+	end
+
+	local offset = (target:GetPivot().Position - root.Position) * Vector3.new(1, 0, 1)
+	local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+	if offset.Magnitude > 1 and look.Magnitude > 0.01 and look.Unit:Dot(offset.Unit) < FACING then
+		return -- still turning
+	end
+	aim.nextShot = now + Config.FireInterval
+	local body = (target:FindFirstChild("UpperTorso") or target.PrimaryPart) :: BasePart
+	Shot:FireAllClients(character, target, body.Position)
+	local targetHumanoid = target:FindFirstChildOfClass("Humanoid") :: Humanoid
+	targetHumanoid:TakeDamage(1)
+end
+
+while true do
+	for _, player in Players:GetPlayers() do
+		local character = player.Character
+		if character and character:IsDescendantOf(workspace) then
+			think(character)
+		end
+	end
+	task.wait(THINK_TIME)
+end

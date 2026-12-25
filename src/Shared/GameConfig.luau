@@ -46,11 +46,40 @@ return {
 		MaxDistance = 12, -- studs from which you can start using an item
 	},
 
+	Health = {
+		Max = 100,
+		RegenPerSecond = 0, -- health that comes back by itself; 0 is none
+	},
+
+	Zombies = {
+		WalkSpeed = 7, -- studs per second; the character walks at 14
+		ShotsToKill = 3,
+		MaxAlive = 4, -- no new zombie comes while this many are around
+		FirstSpawnDelay = 5, -- seconds before the first zombie
+		SpawnInterval = 6, -- seconds between zombies
+		-- They come from the parts in Workspace.ZombieSpawns, but never from one
+		-- that is closer than this to a player.
+		MinSpawnDistance = 40,
+		StopDistance = 4, -- studs from the character where a zombie stops
+		HitDamage = 10, -- health the character loses with each hit
+		HitInterval = 1.5, -- seconds between two hits of the same zombie
+		WalkAnimationSpeed = 0.55, -- how fast the legs move; change it with WalkSpeed
+	},
+
+	Shooting = {
+		Range = 35, -- studs from which the character notices a zombie
+		AimTime = 0.4, -- seconds to turn to a new zombie before the first shot
+		FireInterval = 0.6, -- seconds between shots
+	},
+
 	-- To use your own animation, publish it and put its id here. The originals
 	-- are in ServerStorage.AnimationSources.
 	Animations = {
 		Sit = "rbxassetid://94613268776174",
 		Lie = "rbxassetid://87108286177052",
 		Type = "rbxassetid://118036719920657",
+		ZombieWalk = "rbxassetid://616168032", -- made by Roblox
+		ZombieIdle = "rbxassetid://616158929", -- made by Roblox
+		ZombieHit = "rbxassetid://522635514", -- made by Roblox
 	},
 }

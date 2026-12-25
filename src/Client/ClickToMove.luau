@@ -72,6 +72,8 @@ local function raycastFromScreen(screenPosition: Vector2 | Vector3): RaycastResu
 			table.insert(ignored, other.Character)
 		end
 	end
+	-- A click on a zombie means the ground behind it.
+	table.insert(ignored, workspace:FindFirstChild("Zombies") :: any)
 	params.FilterDescendantsInstances = ignored
 	local ray = workspace.CurrentCamera:ScreenPointToRay(screenPosition.X, screenPosition.Y)
 	return workspace:Raycast(ray.Origin, ray.Direction * RAY_LENGTH, params)
