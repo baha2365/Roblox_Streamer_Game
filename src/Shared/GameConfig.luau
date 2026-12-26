@@ -66,8 +66,14 @@ return {
 		WalkAnimationSpeed = 0.55, -- how fast the legs move; change it with WalkSpeed
 	},
 
+	-- One entry per gun, under the name of its Tool in ServerStorage.Weapons.
+	Weapons = {
+		Pistol = {
+			Range = 35, -- studs from which the character shoots; also the white circle
+		},
+	} :: { [string]: { Range: number } },
+
 	Shooting = {
-		Range = 35, -- studs from which the character notices a zombie
 		AimTime = 0.4, -- seconds to turn to a new zombie before the first shot
 		FireInterval = 0.6, -- seconds between shots
 	},

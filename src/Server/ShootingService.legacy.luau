@@ -7,7 +7,8 @@ local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Config = require(ReplicatedStorage.Shared.GameConfig).Shooting
+local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
+local Config = GameConfig.Shooting
 local Shot = ReplicatedStorage.Remotes.Shot
 
 local THINK_TIME = 0.1
@@ -73,11 +74,17 @@ local function canSee(eye: Vector3, zombie: Model): boolean
 	return false
 end
 
-local function findTarget(eye: Vector3, root: BasePart, current: Instance?): Model?
-	local best, bestDistance = nil :: Model?, Config.Range
+-- The range is measured along the ground, like the circle the player sees (see
+-- Client.RangeCircle). A zombie outside it is never shot.
+local function findTarget(eye: Vector3, root: BasePart, range: number, current: Instance?): Model?
+	local best, bestDistance = nil :: Model?, math.huge
 	for _, zombie in CollectionService:GetTagged("Zombie") do
 		if zombie:IsA("Model") and isAlive(zombie) then
-			local distance = (zombie:GetPivot().Position - root.Position).Magnitude
+			local offset = (zombie:GetPivot().Position - root.Position) * Vector3.new(1, 0, 1)
+			local distance = offset.Magnitude
+			if distance > range then
+				continue
+			end
 			if zombie == current then
 				distance -= 6 -- finish one zombie before turning to another
 			end
@@ -101,7 +108,7 @@ local function think(character: Model)
 	end
 
 	local now = os.clock()
-	local target = findTarget(head.Position, root, aim.value.Value)
+	local target = findTarget(head.Position, root, GameConfig.Weapons[pistol.Name].Range, aim.value.Value)
 	if target ~= aim.value.Value then
 		aim.value.Value = target
 		aim.since = now
