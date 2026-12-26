@@ -14,6 +14,7 @@ local MIDDLE_COLOR = Color3.fromRGB(206, 140, 40)
 local LOW_COLOR = Color3.fromRGB(196, 58, 58)
 local BAR_COLOR = Color3.fromRGB(44, 46, 54)
 local HIT_COLOR = Color3.fromRGB(230, 60, 60)
+local HIT_SIZE = 1 -- losing less than this at once is hunger or thirst, not a hit
 local EASE = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
 local player = Players.LocalPlayer
@@ -40,7 +41,7 @@ function HealthBar.start()
 				Size = UDim2.fromScale(share, 1),
 				BackgroundColor3 = if share > 0.6 then FULL_COLOR elseif share > 0.3 then MIDDLE_COLOR else LOW_COLOR,
 			}):Play()
-			if health < last then
+			if last - health >= HIT_SIZE then
 				bar.BackgroundColor3 = HIT_COLOR
 				TweenService:Create(bar, EASE, { BackgroundColor3 = BAR_COLOR }):Play()
 				local flash = Instance.new("Highlight")
@@ -57,7 +58,8 @@ function HealthBar.start()
 		humanoid.HealthChanged:Connect(update)
 		humanoid:GetPropertyChangedSignal("MaxHealth"):Connect(update)
 		humanoid.Died:Once(function()
-			Toast.show("The zombies got you!")
+			local need = character:GetAttribute("DiedOf")
+			Toast.show(if need then `You died of {need}!` else "The zombies got you!")
 		end)
 		update()
 	end

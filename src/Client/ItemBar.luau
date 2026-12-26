@@ -1,7 +1,8 @@
 --!strict
 -- The food and drinks above the guns. Press 4 or 5, or the button, and the
--- character uses the item right away; its button is green meanwhile. Items the
--- character doesn't have are not shown.
+-- character uses the item right away; its button is green meanwhile. The number
+-- is how much hunger or thirst it can still fill. Items the character doesn't
+-- have are not shown.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
@@ -11,6 +12,11 @@ local Toast = require(script.Parent.Toast)
 
 local USED_COLOR = Color3.fromRGB(62, 142, 92)
 local COLOR = Color3.fromRGB(44, 46, 54)
+
+local FULL_MESSAGES: { [string]: string } = {
+	Hunger = "I'm not hungry",
+	Thirst = "I'm not thirsty",
+}
 
 local player = Players.LocalPlayer
 
@@ -31,6 +37,11 @@ function ItemBar.start()
 		end
 		if character:GetAttribute("Action") then
 			Toast.show("Get up first")
+			return
+		end
+		local need = GameConfig.Items[name].Fills
+		if (character:GetAttribute(need) or 0) :: number > GameConfig.FullEnough then
+			Toast.show(FULL_MESSAGES[need])
 			return
 		end
 		consume:FireServer(name)
@@ -57,15 +68,17 @@ function ItemBar.start()
 		end
 	end
 
-	local function updateKeys()
+	local left: { [string]: number } = {}
+	local function updateTexts()
 		local hasKeys = UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse
 		for name, slot in slots do
-			local label = GameConfig.Items[name].Label
+			local item = GameConfig.Items[name]
+			local label = `{item.Label}  +{math.round(left[name] or item.Amount)}%`
 			slot.Text = if hasKeys and keys[name] then `{keys[name]}  {label}` else label
 		end
 	end
-	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(updateKeys)
-	updateKeys()
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(updateTexts)
+	updateTexts()
 
 	local function onCharacter(character: Model)
 		local backpack = player:WaitForChild("Backpack")
@@ -74,10 +87,15 @@ function ItemBar.start()
 				return
 			end
 			for name, slot in slots do
-				local inHand = character:FindFirstChild(name) ~= nil
-				slot.Visible = inHand or backpack:FindFirstChild(name) ~= nil
+				local inHand = character:FindFirstChild(name)
+				local tool = inHand or backpack:FindFirstChild(name)
+				slot.Visible = tool ~= nil
 				slot.BackgroundColor3 = if inHand then USED_COLOR else COLOR
+				-- Only changes right before the item leaves the hand, so this sees
+				-- every change.
+				left[name] = if tool then tool:GetAttribute("Left") :: number else nil :: any
 			end
+			updateTexts()
 		end
 		for _, holder in { character, backpack } :: { Instance } do
 			holder.ChildAdded:Connect(update)

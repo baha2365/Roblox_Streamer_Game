@@ -2,8 +2,9 @@
 -- Gives every character its food and drinks, and lets it use them. The client
 -- asks with the Consume event; the character then takes the item in the hand for
 -- UseTime seconds and goes back to its gun. Picking a gun, using furniture or
--- dying stops it. The movement is in Client.EatDrink, the numbers of each item
--- are in GameConfig.Items.
+-- dying stops it, and then nothing is eaten. The movement is in Client.EatDrink,
+-- the numbers of each item are in GameConfig.Items. What is still inside an item
+-- is in its "Left" attribute.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
@@ -12,11 +13,21 @@ local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Consume = ReplicatedStorage.Remotes.Consume
 local templates = ServerStorage.Items
 
+local FULL = 100
+local MINIMUM = 0.5 -- less than this left in an item counts as empty
+
 local busy: { [Player]: boolean } = {}
 
--- What the item does to the character once it is finished. Hunger, thirst and
--- energy go here.
-local function onConsumed(_character: Model, _name: string) end
+-- Moves as much as the character needs out of the item. Returns whether the item
+-- is empty now.
+local function take(character: Model, tool: Tool, item: GameConfig.Item): boolean
+	local value = character:GetAttribute(item.Fills) :: number
+	local left = tool:GetAttribute("Left") :: number
+	local amount = math.min(FULL - value, left)
+	character:SetAttribute(item.Fills, value + amount)
+	tool:SetAttribute("Left", left - amount)
+	return left - amount < MINIMUM
+end
 
 -- An item that needs both hands has a LeftHandWeld for the part in the left one.
 local function holdInLeftHand(character: Model, tool: Tool)
@@ -43,6 +54,7 @@ local function consume(player: Player, name: string)
 		or character:GetAttribute("Action") -- on furniture
 		or not tool
 		or not tool:IsA("Tool")
+		or (character:GetAttribute(item.Fills) :: number) > GameConfig.FullEnough -- needs nothing
 	then
 		return
 	end
@@ -58,13 +70,13 @@ local function consume(player: Player, name: string)
 		end
 	end
 
-	onConsumed(character, name)
+	local empty = take(character, tool, item)
 	if before and before.Parent == backpack then
 		humanoid:EquipTool(before)
 	else
 		humanoid:UnequipTools()
 	end
-	if item.UsedUp then
+	if empty then
 		tool:Destroy()
 	end
 end
@@ -89,7 +101,9 @@ local function onCharacter(player: Player, character: Model)
 	for _, name in GameConfig.StartingItems do
 		local tool = templates:FindFirstChild(name)
 		if tool then
-			tool:Clone().Parent = backpack
+			local item = tool:Clone()
+			item:SetAttribute("Left", GameConfig.Items[name].Amount)
+			item.Parent = backpack
 		else
 			warn(`There is no item named {name} in ServerStorage.Items`)
 		end

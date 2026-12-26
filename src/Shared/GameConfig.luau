@@ -13,7 +13,8 @@ export type Item = {
 	Label: string,
 	Motion: string,
 	UseTime: number,
-	UsedUp: boolean,
+	Fills: string,
+	Amount: number,
 }
 
 return {
@@ -63,8 +64,24 @@ return {
 	},
 
 	Health = {
-		Max = 100,
-		RegenPerSecond = 0, -- health that comes back by itself; 0 is none
+		Max = 100, -- how it grows and falls by itself is in Needs
+	},
+
+	-- Hunger, thirst and energy go from 100 (full, rested) to 0 (starving). The
+	-- times are real seconds for the whole way between 100 and 0.
+	Needs = {
+		HungerTime = 20 * 60, -- while walking or shooting, and always at 0 energy
+		ThirstTime = 10 * 60,
+		RestShare = 0.5, -- at rest hunger and thirst fall this much as fast; 1 is no difference
+		EnergyWalkTime = 10 * 60, -- energy falls this way while walking
+		EnergyStarveTime = 5 * 60, -- and this way at 0 hunger or thirst, even at rest
+		EnergyRestTime = 5 * 60, -- from 0 back to 100 while standing, sitting or lying
+		RestMinimum = 5, -- hunger and thirst must both be this high for energy to grow
+		HealthTime = 10 * 60, -- health falls at 0 energy with 0 hunger or thirst
+		HealthGrowTime = 10 * 60, -- from 0 to full health, so 10% takes a minute
+		HealthGrowMinimum = 5, -- energy, hunger and thirst must all be above this for it
+		TiredWalkSpeed = 8, -- studs per second at 0 energy; 14 is normal, zombies walk at 7
+		TiredUntil = 5, -- energy at which the character walks normally again
 	},
 
 	Zombies = {
@@ -128,24 +145,30 @@ return {
 	-- keys.
 	StartingItems = { "CannedFood", "WaterBottle" },
 
+	-- Above this much hunger or thirst the character refuses to eat or drink.
+	FullEnough = 99,
+
 	-- One entry per item, under the name of its Tool in ServerStorage.Items.
 	--   Label: the name on the button
 	--   Motion: how the character uses it, Eat or Drink (see Client.EatDrink)
 	--   UseTime: seconds it takes
-	--   UsedUp: true if it is gone afterwards. False for now, because there is
-	--     no way to find another one yet
+	--   Fills: what it is good for, Hunger or Thirst
+	--   Amount: how much of that a full one gives. The character takes only what
+	--     it needs, the rest stays inside, and an empty one is gone
 	Items = {
 		CannedFood = {
 			Label = "Canned food",
 			Motion = "Eat",
 			UseTime = 5,
-			UsedUp = false,
+			Fills = "Hunger",
+			Amount = 50,
 		},
 		WaterBottle = {
 			Label = "Water",
 			Motion = "Drink",
 			UseTime = 5,
-			UsedUp = false,
+			Fills = "Thirst",
+			Amount = 50,
 		},
 	} :: { [string]: Item },
 
