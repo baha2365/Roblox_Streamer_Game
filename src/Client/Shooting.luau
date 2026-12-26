@@ -9,9 +9,12 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
+local TwoHandHold = require(script.Parent.TwoHandHold)
+local Weapons = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig")).Weapons
+
 local FLASH_COLOR = Color3.fromRGB(255, 214, 120)
-local KICK_ANGLE = math.rad(18)
 local KICK_TIME = 0.18
+local PELLET_ANGLE = math.rad(4) -- between two bullets of the same shot
 local FADE_DELAY = 1.8
 local FADE_TIME = 0.8
 
@@ -82,13 +85,13 @@ end
 
 ---------------------------------------------------------------- shots
 
-local kicks: { [Model]: number } = {} -- when each character last fired
+local kicks: { [Model]: { start: number, angle: number } } = {} -- each character's last shot
 
 -- Raises the arm a little after a shot, on top of the animation.
 local function kickArms()
 	local now = os.clock()
-	for character, start in kicks do
-		local progress = (now - start) / KICK_TIME
+	for character, kick in kicks do
+		local progress = (now - kick.start) / KICK_TIME
 		local arm = character:FindFirstChild("RightUpperArm")
 		if progress >= 1 or not arm then
 			kicks[character] = nil
@@ -98,7 +101,7 @@ local function kickArms()
 			arm:FindFirstChildWhichIsA("AnimationConstraint") or arm:FindFirstChildWhichIsA("Motor6D")
 		) :: any
 		if joint then
-			joint.Transform = CFrame.Angles(KICK_ANGLE * (1 - progress) ^ 2, 0, 0) * joint.Transform
+			joint.Transform = CFrame.Angles(kick.angle * (1 - progress) ^ 2, 0, 0) * joint.Transform
 		end
 	end
 end
@@ -120,11 +123,33 @@ local function createGlow(name: string, shape: Enum.PartType, size: Vector3, fra
 	return part
 end
 
+local function drawTrace(from: Vector3, to: Vector3)
+	local length = (to - from).Magnitude
+	if length < 0.1 then
+		return
+	end
+	local trace = createGlow(
+		"BulletTrace",
+		Enum.PartType.Block,
+		Vector3.new(0.08, 0.08, length),
+		CFrame.lookAt((from + to) / 2, to)
+	)
+	local fade = TweenService:Create(trace, TweenInfo.new(0.12), { Transparency = 1 })
+	fade.Completed:Once(function()
+		trace:Destroy()
+	end)
+	fade:Play()
+end
+
 local function onShot(character: Model?, zombie: Model?, position: Vector3)
-	local pistol = character and character:FindFirstChild("Pistol")
-	local muzzle = pistol and pistol:FindFirstChild("Muzzle", true) :: Attachment?
-	if character and muzzle then
-		kicks[character] = os.clock()
+	local tool = character and character:FindFirstChildOfClass("Tool")
+	local weapon = tool and Weapons[tool.Name]
+	local muzzle = tool and tool:FindFirstChild("Muzzle", true) :: Attachment?
+	if character and weapon and muzzle then
+		local angle = math.rad(weapon.Kick)
+		if not TwoHandHold.shoot(character, angle) then
+			kicks[character] = { start = os.clock(), angle = angle }
+		end
 		local from = muzzle.WorldPosition
 
 		local flash = createGlow("MuzzleFlash", Enum.PartType.Ball, Vector3.one * 0.7, CFrame.new(from))
@@ -135,19 +160,11 @@ local function onShot(character: Model?, zombie: Model?, position: Vector3)
 		light.Parent = flash
 		Debris:AddItem(flash, 0.07)
 
-		local length = (position - from).Magnitude
-		if length > 0.1 then
-			local trace = createGlow(
-				"BulletTrace",
-				Enum.PartType.Block,
-				Vector3.new(0.08, 0.08, length),
-				CFrame.lookAt((from + position) / 2, position)
-			)
-			local fade = TweenService:Create(trace, TweenInfo.new(0.12), { Transparency = 1 })
-			fade.Completed:Once(function()
-				trace:Destroy()
-			end)
-			fade:Play()
+		-- The bullets of a shotgun fan out sideways. Only the look: the server
+		-- counts the shot as one hit.
+		for i = 1, weapon.Bullets do
+			local side = (i - (weapon.Bullets + 1) / 2) * PELLET_ANGLE
+			drawTrace(from, from + CFrame.Angles(0, side, 0):VectorToWorldSpace(position - from))
 		end
 	end
 	if zombie then
@@ -178,6 +195,7 @@ function Shooting.start()
 	RunService.PreSimulation:Connect(function()
 		turn()
 		kickArms()
+		TwoHandHold.update()
 	end)
 	ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Shot").OnClientEvent:Connect(onShot)
 	CollectionService:GetInstanceAddedSignal("DeadZombie"):Connect(fadeOut)

@@ -1,21 +1,32 @@
 --!strict
--- Gives every character a pistol, already in the hand. It goes away while the
--- character uses furniture (the "Action" attribute, see Interactions) and comes
--- back afterwards, unless the player had put it away.
+-- Gives every character its guns: the first one in the hand, the others in the
+-- Backpack, where the player picks them (see Client.GunBar). The gun goes away while the character uses
+-- furniture (the "Action" attribute, see Interactions) and comes back afterwards,
+-- unless the player had put it away.
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
-local pistolTemplate = ServerStorage.Weapons.Pistol :: Tool
+local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
+local templates = ServerStorage.Weapons
 
-local function onCharacter(character: Model)
+local function onCharacter(player: Player, character: Model)
 	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
+	local backpack = player:WaitForChild("Backpack")
 	if not character:IsDescendantOf(workspace) then
 		return -- replaced by a newer character meanwhile
 	end
 
-	local pistol = pistolTemplate:Clone()
 	local usingFurniture = false
-	local wasHeld = true
+	local stowed: Tool? = nil -- comes back when the character is done
+
+	local function stow()
+		local tool = character:FindFirstChildOfClass("Tool")
+		if usingFurniture and tool then
+			stowed = tool
+			humanoid:UnequipTools()
+		end
+	end
 
 	local function update()
 		local nowUsing = character:GetAttribute("Action") ~= nil
@@ -24,22 +35,37 @@ local function onCharacter(character: Model)
 		end
 		usingFurniture = nowUsing
 		if nowUsing then
-			wasHeld = pistol.Parent == character
-			humanoid:UnequipTools()
-		elseif wasHeld then
-			humanoid:EquipTool(pistol)
+			stowed = nil
+			stow()
+		elseif stowed and stowed.Parent == backpack then
+			humanoid:EquipTool(stowed)
 		end
 	end
 
-	pistol.Parent = character
+	for i, name in GameConfig.StartingWeapons do
+		local tool = templates:FindFirstChild(name)
+		if tool then
+			tool:Clone().Parent = if i == 1 then character else backpack
+		else
+			warn(`There is no gun named {name} in ServerStorage.Weapons`)
+		end
+	end
 	character:GetAttributeChangedSignal("Action"):Connect(update)
+	-- A gun picked while sitting waits until the character gets up.
+	character.ChildAdded:Connect(function(child)
+		if usingFurniture and child:IsA("Tool") then
+			task.defer(stow)
+		end
+	end)
 	update()
 end
 
 local function onPlayer(player: Player)
-	player.CharacterAdded:Connect(onCharacter)
+	player.CharacterAdded:Connect(function(character)
+		onCharacter(player, character)
+	end)
 	if player.Character then
-		onCharacter(player.Character)
+		onCharacter(player, player.Character)
 	end
 end
 

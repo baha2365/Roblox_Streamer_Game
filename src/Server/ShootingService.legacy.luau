@@ -1,6 +1,7 @@
 --!strict
--- Characters shoot by themselves: whoever holds the pistol aims at the nearest
--- zombie in sight and fires until it falls. All of it is decided here. The
+-- Characters shoot by themselves: whoever holds a gun aims at the nearest
+-- zombie in sight and fires until it falls. The numbers of each gun are in
+-- GameConfig.Weapons. All of it is decided here. The
 -- AimTarget value in the character tells its player's client where to turn, and
 -- the Shot event tells every client what to draw (see Client.Shooting).
 local CollectionService = game:GetService("CollectionService")
@@ -11,7 +12,7 @@ local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Config = GameConfig.Shooting
 local Shot = ReplicatedStorage.Remotes.Shot
 
-local THINK_TIME = 0.1
+local THINK_TIME = 0.05
 local FACING = math.cos(math.rad(30)) -- how well the body must face the zombie
 
 type Aim = {
@@ -96,19 +97,27 @@ local function findTarget(eye: Vector3, root: BasePart, range: number, current: 
 	return best
 end
 
+local function getDamage(weapon: GameConfig.Weapon, distance: number): number
+	if weapon.CloseRange and weapon.CloseDamage and distance <= weapon.CloseRange then
+		return weapon.CloseDamage
+	end
+	return weapon.Damage
+end
+
 local function think(character: Model)
 	local aim = getAim(character)
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	local root = humanoid and humanoid.RootPart
 	local head = character:FindFirstChild("Head") :: BasePart?
-	local pistol = character:FindFirstChild("Pistol")
-	if not humanoid or humanoid.Health <= 0 or not root or not head or not pistol then
-		aim.value.Value = nil -- the pistol is away while using furniture
+	local tool = character:FindFirstChildOfClass("Tool")
+	local weapon = tool and GameConfig.Weapons[tool.Name]
+	if not humanoid or humanoid.Health <= 0 or not root or not head or not weapon then
+		aim.value.Value = nil -- the gun is away while using furniture
 		return
 	end
 
 	local now = os.clock()
-	local target = findTarget(head.Position, root, GameConfig.Weapons[pistol.Name].Range, aim.value.Value)
+	local target = findTarget(head.Position, root, weapon.Range, aim.value.Value)
 	if target ~= aim.value.Value then
 		aim.value.Value = target
 		aim.since = now
@@ -122,11 +131,13 @@ local function think(character: Model)
 	if offset.Magnitude > 1 and look.Magnitude > 0.01 and look.Unit:Dot(offset.Unit) < FACING then
 		return -- still turning
 	end
-	aim.nextShot = now + Config.FireInterval
+	-- Counted from when this shot was due, so the thinking steps don't slow a fast
+	-- gun down.
+	aim.nextShot = math.max(aim.nextShot, now - THINK_TIME) + weapon.FireInterval
 	local body = (target:FindFirstChild("UpperTorso") or target.PrimaryPart) :: BasePart
 	Shot:FireAllClients(character, target, body.Position)
 	local targetHumanoid = target:FindFirstChildOfClass("Humanoid") :: Humanoid
-	targetHumanoid:TakeDamage(1)
+	targetHumanoid:TakeDamage(getDamage(weapon, offset.Magnitude))
 end
 
 while true do

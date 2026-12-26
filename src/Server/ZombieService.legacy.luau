@@ -353,8 +353,8 @@ local function spawnZombie()
 	local zombie = template:Clone()
 	local humanoid = zombie:FindFirstChildOfClass("Humanoid") :: Humanoid
 	local root = zombie:FindFirstChild("HumanoidRootPart") :: BasePart
-	humanoid.MaxHealth = Config.ShotsToKill -- every shot takes 1
-	humanoid.Health = Config.ShotsToKill
+	humanoid.MaxHealth = Config.MaxHealth
+	humanoid.Health = Config.MaxHealth
 	humanoid.WalkSpeed = Config.WalkSpeed
 	for _, state in { Enum.HumanoidStateType.Climbing, Enum.HumanoidStateType.Jumping } do
 		humanoid:SetStateEnabled(state, false) -- or they climb over each other

@@ -1,5 +1,15 @@
 --!strict
 -- Every number you may want to tune while playtesting lives here.
+export type Weapon = {
+	Range: number,
+	Damage: number,
+	CloseRange: number?,
+	CloseDamage: number?,
+	FireInterval: number,
+	Bullets: number,
+	Kick: number,
+}
+
 return {
 	Camera = {
 		FieldOfView = 40,
@@ -53,7 +63,7 @@ return {
 
 	Zombies = {
 		WalkSpeed = 7, -- studs per second; the character walks at 14
-		ShotsToKill = 3,
+		MaxHealth = 50, -- each gun's Damage below is taken from this
 		MaxAlive = 4, -- no new zombie comes while this many are around
 		FirstSpawnDelay = 5, -- seconds before the first zombie
 		SpawnInterval = 6, -- seconds between zombies
@@ -66,16 +76,46 @@ return {
 		WalkAnimationSpeed = 0.55, -- how fast the legs move; change it with WalkSpeed
 	},
 
+	-- The guns every character starts with, in the order of the 1, 2, 3 keys. The
+	-- first one is in the hand.
+	StartingWeapons = { "Pistol", "AK47", "Shotgun" },
+
 	-- One entry per gun, under the name of its Tool in ServerStorage.Weapons.
+	--   Range: studs from which the character shoots; also the white circle
+	--   Damage: health a zombie loses with each shot
+	--   CloseRange, CloseDamage: from this many studs and closer, a shot takes
+	--     CloseDamage instead; leave them out for the same damage everywhere
+	--   FireInterval: seconds between shots; lower is faster
+	--   Bullets: bullets you see in one shot (only for looks, not more damage)
+	--   Kick: degrees the arm jumps up with a shot
 	Weapons = {
 		Pistol = {
-			Range = 35, -- studs from which the character shoots; also the white circle
+			Range = 24,
+			Damage = 10,
+			FireInterval = 0.6,
+			Bullets = 1,
+			Kick = 18,
 		},
-	} :: { [string]: { Range: number } },
+		AK47 = {
+			Range = 35,
+			Damage = 5,
+			FireInterval = 0.15,
+			Bullets = 1,
+			Kick = 5,
+		},
+		Shotgun = {
+			Range = 30,
+			Damage = 10,
+			CloseRange = 20,
+			CloseDamage = 20,
+			FireInterval = 1.1,
+			Bullets = 3,
+			Kick = 24,
+		},
+	} :: { [string]: Weapon },
 
 	Shooting = {
 		AimTime = 0.4, -- seconds to turn to a new zombie before the first shot
-		FireInterval = 0.6, -- seconds between shots
 	},
 
 	-- To use your own animation, publish it and put its id here. The originals
