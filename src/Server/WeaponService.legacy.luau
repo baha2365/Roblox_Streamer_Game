@@ -19,11 +19,12 @@ local function onCharacter(player: Player, character: Model)
 
 	local usingFurniture = false
 	local stowed: Tool? = nil -- comes back when the character is done
+	local lastGun: Tool? = nil -- the one to go back to after food or a drink
 
 	local function stow()
 		local tool = character:FindFirstChildOfClass("Tool")
 		if usingFurniture and tool then
-			stowed = tool
+			stowed = if GameConfig.Weapons[tool.Name] then tool else lastGun
 			humanoid:UnequipTools()
 		end
 	end
@@ -45,7 +46,11 @@ local function onCharacter(player: Player, character: Model)
 	for i, name in GameConfig.StartingWeapons do
 		local tool = templates:FindFirstChild(name)
 		if tool then
-			tool:Clone().Parent = if i == 1 then character else backpack
+			local gun = tool:Clone()
+			gun.Parent = if i == 1 then character else backpack
+			if i == 1 then
+				lastGun = gun
+			end
 		else
 			warn(`There is no gun named {name} in ServerStorage.Weapons`)
 		end
@@ -53,6 +58,9 @@ local function onCharacter(player: Player, character: Model)
 	character:GetAttributeChangedSignal("Action"):Connect(update)
 	-- A gun picked while sitting waits until the character gets up.
 	character.ChildAdded:Connect(function(child)
+		if child:IsA("Tool") and GameConfig.Weapons[child.Name] then
+			lastGun = child
+		end
 		if usingFurniture and child:IsA("Tool") then
 			task.defer(stow)
 		end

@@ -9,6 +9,12 @@ export type Weapon = {
 	Bullets: number,
 	Kick: number,
 }
+export type Item = {
+	Label: string,
+	Motion: string,
+	UseTime: number,
+	UsedUp: boolean,
+}
 
 return {
 	Camera = {
@@ -117,6 +123,31 @@ return {
 	Shooting = {
 		AimTime = 0.4, -- seconds to turn to a new zombie before the first shot
 	},
+
+	-- The food and drinks every character starts with, in the order of the 4, 5
+	-- keys.
+	StartingItems = { "CannedFood", "WaterBottle" },
+
+	-- One entry per item, under the name of its Tool in ServerStorage.Items.
+	--   Label: the name on the button
+	--   Motion: how the character uses it, Eat or Drink (see Client.EatDrink)
+	--   UseTime: seconds it takes
+	--   UsedUp: true if it is gone afterwards. False for now, because there is
+	--     no way to find another one yet
+	Items = {
+		CannedFood = {
+			Label = "Canned food",
+			Motion = "Eat",
+			UseTime = 5,
+			UsedUp = false,
+		},
+		WaterBottle = {
+			Label = "Water",
+			Motion = "Drink",
+			UseTime = 5,
+			UsedUp = false,
+		},
+	} :: { [string]: Item },
 
 	-- To use your own animation, publish it and put its id here. The originals
 	-- are in ServerStorage.AnimationSources.
