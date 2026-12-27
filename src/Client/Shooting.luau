@@ -11,6 +11,7 @@ local TweenService = game:GetService("TweenService")
 
 local BackAway = require(script.Parent.BackAway)
 local FloorView = require(script.Parent.FloorView)
+local KnifeHold = require(script.Parent.KnifeHold)
 local TwoHandHold = require(script.Parent.TwoHandHold)
 local Weapons = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig")).Weapons
 
@@ -162,12 +163,30 @@ local function drawTrace(from: Vector3, to: Vector3)
 	fade:Play()
 end
 
+local function flashBody(zombie: Model)
+	local flash = Instance.new("Highlight")
+	flash.Name = "HitFlash"
+	flash.FillColor = Color3.new(1, 1, 1)
+	flash.FillTransparency = 0.3
+	flash.OutlineTransparency = 1
+	flash.DepthMode = Enum.HighlightDepthMode.Occluded
+	flash.Parent = zombie
+	Debris:AddItem(flash, 0.1)
+end
+
 local function onShot(character: Model?, zombie: Model?, position: Vector3)
 	if character and FloorView.isBodyHidden(character) or zombie and FloorView.isBodyHidden(zombie) then
 		return -- on a floor this player can't see
 	end
 	local tool = character and character:FindFirstChildOfClass("Tool")
 	local weapon = tool and Weapons[tool.Name]
+	if character and weapon and weapon.Melee then
+		KnifeHold.strike(character)
+		if zombie then
+			task.delay(KnifeHold.HIT_TIME, flashBody, zombie)
+		end
+		return
+	end
 	local muzzle = tool and tool:FindFirstChild("Muzzle", true) :: Attachment?
 	if character and weapon and muzzle then
 		local angle = math.rad(weapon.Kick)
@@ -192,14 +211,7 @@ local function onShot(character: Model?, zombie: Model?, position: Vector3)
 		end
 	end
 	if zombie then
-		local flash = Instance.new("Highlight")
-		flash.Name = "HitFlash"
-		flash.FillColor = Color3.new(1, 1, 1)
-		flash.FillTransparency = 0.3
-		flash.OutlineTransparency = 1
-		flash.DepthMode = Enum.HighlightDepthMode.Occluded
-		flash.Parent = zombie
-		Debris:AddItem(flash, 0.1)
+		flashBody(zombie)
 	end
 end
 
@@ -221,6 +233,7 @@ function Shooting.start()
 		updateLegs()
 		kickArms()
 		TwoHandHold.update()
+		KnifeHold.update()
 	end)
 	ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Shot").OnClientEvent:Connect(onShot)
 	CollectionService:GetInstanceAddedSignal("DeadZombie"):Connect(fadeOut)

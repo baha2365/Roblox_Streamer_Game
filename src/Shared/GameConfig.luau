@@ -8,6 +8,8 @@ export type Weapon = {
 	FireInterval: number,
 	Bullets: number,
 	Kick: number,
+	Melee: boolean?,
+	AimRange: number?,
 }
 export type Item = {
 	Label: string,
@@ -99,11 +101,11 @@ return {
 		WalkAnimationSpeed = 0.55, -- how fast the legs move; change it with WalkSpeed
 	},
 
-	-- The guns every character starts with, in the order of the 1, 2, 3 keys. The
-	-- first one is in the hand.
-	StartingWeapons = { "Pistol", "AK47", "Shotgun" },
+	-- The weapons every character starts with, in the order of the buttons. The
+	-- first one is in the hand. The keys are in ReplicatedStorage.Inputs.GunContext.
+	StartingWeapons = { "Pistol", "AK47", "Shotgun", "Knife" },
 
-	-- One entry per gun, under the name of its Tool in ServerStorage.Weapons.
+	-- One entry per weapon, under the name of its Tool in ServerStorage.Weapons.
 	--   Range: studs from which the character shoots; also the white circle
 	--   Damage: health a zombie loses with each shot
 	--   CloseRange, CloseDamage: from this many studs and closer, a shot takes
@@ -111,6 +113,9 @@ return {
 	--   FireInterval: seconds between shots; lower is faster
 	--   Bullets: bullets you see in one shot (only for looks, not more damage)
 	--   Kick: degrees the arm jumps up with a shot
+	--   Melee: true for a weapon that hits by hand: no bullets, no white circle
+	--   AimRange: a melee weapon turns to a zombie from this many studs, so the
+	--     first hit comes as soon as the zombie is within Range
 	Weapons = {
 		Pistol = {
 			Range = 24,
@@ -134,6 +139,15 @@ return {
 			FireInterval = 1.1,
 			Bullets = 3,
 			Kick = 24,
+		},
+		Knife = {
+			Range = 6,
+			Damage = 5, -- 10 hits for a zombie with 50 health
+			FireInterval = 0.5,
+			Bullets = 0,
+			Kick = 0,
+			Melee = true,
+			AimRange = 12,
 		},
 	} :: { [string]: Weapon },
 

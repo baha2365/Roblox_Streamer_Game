@@ -1,6 +1,7 @@
 --!strict
 -- Characters shoot by themselves: whoever holds a gun aims at the nearest
--- zombie in sight and fires until it falls. The numbers of each gun are in
+-- zombie in sight and fires until it falls. The knife works the same way, only
+-- up close. The numbers of each weapon are in
 -- GameConfig.Weapons. All of it is decided here. The
 -- AimTarget value in the character tells its player's client where to turn, and
 -- the Shot event tells every client what to draw (see Client.Shooting).
@@ -15,6 +16,10 @@ local Shot = ReplicatedStorage.Remotes.Shot
 
 local THINK_TIME = 0.05
 local FACING = math.cos(math.rad(30)) -- how well the body must face the zombie
+-- Studs another zombie must be closer before a character turns to it, so it
+-- finishes one first. With a knife the closest one matters most.
+local KEEP_DISTANCE = 6
+local MELEE_KEEP_DISTANCE = 2
 
 type Aim = {
 	value: ObjectValue,
@@ -83,7 +88,8 @@ local function findTarget(
 	root: BasePart,
 	place: Floors.Place,
 	range: number,
-	current: Instance?
+	current: Instance?,
+	keepDistance: number
 ): Model?
 	local best, bestDistance = nil :: Model?, math.huge
 	for _, zombie in CollectionService:GetTagged("Zombie") do
@@ -98,7 +104,7 @@ local function findTarget(
 				continue
 			end
 			if zombie == current then
-				distance -= 6 -- finish one zombie before turning to another
+				distance -= keepDistance
 			end
 			if distance < bestDistance and canSee(eye, zombie) then
 				best, bestDistance = zombie, distance
@@ -129,7 +135,14 @@ local function think(character: Model)
 
 	local now = os.clock()
 	local place = Floors.locate(Floors.getFeet(character) or root.Position)
-	local target = findTarget(head.Position, root, place, weapon.Range, aim.value.Value)
+	local target = findTarget(
+		head.Position,
+		root,
+		place,
+		weapon.AimRange or weapon.Range,
+		aim.value.Value,
+		if weapon.Melee then MELEE_KEEP_DISTANCE else KEEP_DISTANCE
+	)
 	if target ~= aim.value.Value then
 		aim.value.Value = target
 		aim.since = now
@@ -139,6 +152,9 @@ local function think(character: Model)
 	end
 
 	local offset = (target:GetPivot().Position - root.Position) * Vector3.new(1, 0, 1)
+	if offset.Magnitude > weapon.Range then
+		return -- only turning to it so far
+	end
 	local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
 	if offset.Magnitude > 1 and look.Magnitude > 0.01 and look.Unit:Dot(offset.Unit) < FACING then
 		return -- still turning

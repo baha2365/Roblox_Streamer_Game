@@ -1,6 +1,6 @@
 --!strict
--- The guns at the bottom of the screen. Pick one with 1, 2, 3 or by pressing its
--- button; the one in the hand is green. Pick that one again to put it away and go
+-- The weapons at the bottom of the screen. Pick one with its key (1, 2, 3, and 6
+-- for the knife, because 4 and 5 are food and drinks) or by pressing its button; the one in the hand is green. Pick that one again to put it away and go
 -- with empty hands. Replaces Roblox's own Backpack bar.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -11,6 +11,8 @@ local GameConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild
 
 local HELD_COLOR = Color3.fromRGB(62, 142, 92)
 local COLOR = Color3.fromRGB(44, 46, 54)
+local SIDE_SPACE = 160 -- pixels kept free on each side, for the Build button
+local MIN_WIDTH = 76 -- of a button; still fits the longest name
 
 local player = Players.LocalPlayer
 
@@ -43,6 +45,7 @@ function GunBar.start()
 	local context = ReplicatedStorage:WaitForChild("Inputs"):WaitForChild("GunContext")
 
 	local slots: { [string]: TextButton } = {}
+	local keys: { [string]: string } = {}
 	for i, name in GameConfig.StartingWeapons do
 		local slot = template:Clone()
 		slot.Name = name
@@ -55,6 +58,8 @@ function GunBar.start()
 		slots[name] = slot
 		local action = context:FindFirstChild(`Gun{i}`) :: InputAction?
 		if action then
+			local binding = action:WaitForChild("Keyboard") :: InputBinding
+			keys[name] = UserInputService:GetStringForKeyCode(binding.KeyCode)
 			action.Pressed:Connect(function()
 				pick(name)
 			end)
@@ -62,13 +67,26 @@ function GunBar.start()
 	end
 
 	local function updateKeys()
-		local keys = UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse
-		for i, name in GameConfig.StartingWeapons do
-			slots[name].Text = if keys then `{i}  {name}` else name
+		local hasKeys = UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse
+		for name, slot in slots do
+			slot.Text = if hasKeys and keys[name] then `{keys[name]}  {name}` else name
 		end
 	end
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(updateKeys)
 	updateKeys()
+
+	-- Narrower buttons on phones, so they don't cover the Build button.
+	local gap = (bar:FindFirstChildOfClass("UIListLayout") :: UIListLayout).Padding.Offset
+	local function updateWidths()
+		local count = #GameConfig.StartingWeapons
+		local space = (gui :: ScreenGui).AbsoluteSize.X - 2 * SIDE_SPACE - gap * (count - 1)
+		local width = math.clamp(math.floor(space / count), MIN_WIDTH, template.Size.X.Offset)
+		for _, slot in slots do
+			slot.Size = UDim2.new(0, width, template.Size.Y.Scale, template.Size.Y.Offset)
+		end
+	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateWidths)
+	updateWidths()
 
 	local function onCharacter(character: Model)
 		local function update()

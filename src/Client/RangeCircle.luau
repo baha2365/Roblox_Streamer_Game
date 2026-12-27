@@ -74,11 +74,11 @@ local function setRadius(radius: number)
 	end
 end
 
--- The range of the gun in the hand, or nil without one.
+-- The range of the gun in the hand, or nil without one. A knife has no circle.
 local function getHeldRange(character: Model): number?
 	local tool = character:FindFirstChildOfClass("Tool")
 	local weapon = tool and Weapons[tool.Name]
-	return if weapon then weapon.Range else nil
+	return if weapon and not weapon.Melee then weapon.Range else nil
 end
 
 local function update()
