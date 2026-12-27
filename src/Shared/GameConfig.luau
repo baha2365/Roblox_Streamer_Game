@@ -137,6 +137,15 @@ return {
 		},
 	} :: { [string]: Weapon },
 
+	-- A character that stands still backs away from zombies that come too close,
+	-- and walks back to its place when they are dead.
+	BackAway = {
+		Speed = 5, -- studs per second; keep it below the WalkSpeed of Zombies
+		StartDistance = 12, -- a zombie this close makes the character back away
+		SafeDistance = 15, -- and no zombie closer than this lets it stop
+		ReturnDelay = 0.5, -- seconds without zombies before it walks back
+	},
+
 	Shooting = {
 		AimTime = 0.4, -- seconds to turn to a new zombie before the first shot
 	},

@@ -1,5 +1,6 @@
 --!strict
--- Click (or tap) the world and the character walks there around obstacles.
+-- Click (or tap) the world and the character walks there around obstacles. It
+-- stays on its floor: only the buttons of FloorButtons lead to another one.
 local CollectionService = game:GetService("CollectionService")
 local PathfindingService = game:GetService("PathfindingService")
 local Players = game:GetService("Players")
@@ -10,12 +11,14 @@ local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.GameConfig).Movement
 local Floors = require(ReplicatedStorage.Shared.Floors)
+local Toast = require(script.Parent.Toast)
 local WallCutaway = require(script.Parent.WallCutaway)
 local context = ReplicatedStorage:WaitForChild("Inputs"):WaitForChild("GameplayContext") :: InputContext
 
 local RAY_LENGTH = 1000
 local OK_COLOR = Color3.fromRGB(120, 230, 120)
 local BLOCKED_COLOR = Color3.fromRGB(235, 90, 90)
+local STAIRS_HINT = "Use the stairs buttons to change floors"
 
 local player = Players.LocalPlayer
 local function createPath(radius: number): Path
@@ -42,8 +45,12 @@ type Walk = {
 	lastProgress: number,
 	retries: number,
 	onArrive: (() -> ())?,
+	takesStairs: boolean,
+	isReturn: boolean, -- not asked for by the player (see BackAway)
 }
 local walk: Walk? = nil
+local searching = false -- a way is being looked for
+local orders = 0
 local enabled = true
 local requestId = 0 -- a newer click cancels older path requests
 local clickHandler: ((RaycastResult) -> boolean)? = nil
@@ -68,7 +75,7 @@ local function raycastFromScreen(screenPosition: Vector2 | Vector3): RaycastResu
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	local ignored = WallCutaway.getHiddenParts()
-	-- Railings in front of the stairs would catch clicks meant for the stairs.
+	-- Railings would catch clicks meant for the floor behind them.
 	for _, railing in CollectionService:GetTagged("ClickThrough") do
 		table.insert(ignored, railing)
 	end
@@ -110,7 +117,8 @@ function ClickToMove.showMarker(position: Vector3, reachable: boolean)
 	tween:Play()
 end
 
-local function computePath(path: Path, from: Vector3, to: Vector3): { Vector3 }?
+-- Without takesStairs, a way that leads to another floor doesn't count.
+local function computePath(path: Path, from: Vector3, to: Vector3, takesStairs: boolean): { Vector3 }?
 	local ok = pcall(function()
 		path:ComputeAsync(from, to)
 	end)
@@ -121,7 +129,17 @@ local function computePath(path: Path, from: Vector3, to: Vector3): { Vector3 }?
 	for _, waypoint in path:GetWaypoints() do
 		table.insert(points, waypoint.Position)
 	end
-	return if #points > 0 then points else nil
+	if #points == 0 or (not takesStairs and Floors.changesFloor(Floors.locate(from), points)) then
+		return nil
+	end
+	return points
+end
+
+-- True if a point can only be reached by going down first, which is quicker to
+-- know than to search for.
+local function isBelow(from: Vector3, to: Vector3): boolean
+	local here = Floors.locate(from)
+	return here.building ~= nil and here.low > 1 and Floors.locate(to).building ~= here.building
 end
 
 -- True if no wall stands between two points, checked at waist height.
@@ -135,7 +153,7 @@ end
 
 -- True if a point is on, or almost touching, a piece of furniture. The path's
 -- Costs keep routes off furniture, but not the end point, so check that here.
-local function isOnFurniture(point: Vector3): boolean
+function ClickToMove.isOnFurniture(point: Vector3): boolean
 	for _, blocker in CollectionService:GetTagged("NavBlocker") do
 		if blocker:IsA("BasePart") then
 			local offset = blocker.CFrame:PointToObjectSpace(point)
@@ -151,24 +169,20 @@ local function isOnFurniture(point: Vector3): boolean
 end
 
 -- The height the character would walk on at a point it can't stand on exactly.
-local function getWalkHeight(from: Vector3, clicked: Vector3): number
-	local here = Floors.locate(from)
-	local floorY = Floors.getFloorY(here)
-	if not floorY or not here.building then
-		return from.Y
-	end
-	local there = Floors.locate(clicked)
-	-- From inside a building to outside means down on the ground.
-	return if there.building == here.building then floorY else here.building:GetPivot().Y
+local function getWalkHeight(from: Vector3): number
+	return Floors.getFloorY(Floors.locate(from)) or from.Y
 end
 
 -- Path to the clicked point, or to the closest reachable spot around it.
-local function findPath(path: Path, from: Vector3, clicked: Vector3, id: number): { Vector3 }?
-	local points = if isOnFurniture(clicked) then nil else computePath(path, from, clicked)
+local function findPath(path: Path, from: Vector3, clicked: Vector3, id: number, takesStairs: boolean): { Vector3 }?
+	local points = if ClickToMove.isOnFurniture(clicked) then nil else computePath(path, from, clicked, takesStairs)
 	if points then
 		return points
 	end
-	local height = getWalkHeight(from, clicked)
+	if takesStairs then
+		return nil -- landings are always free, so searching around them is no use
+	end
+	local height = getWalkHeight(from)
 	for _, radius in Config.SearchRadii do
 		local candidates = {}
 		for i = 1, Config.SearchDirections do
@@ -176,7 +190,7 @@ local function findPath(path: Path, from: Vector3, clicked: Vector3, id: number)
 			local offset = Vector3.new(math.cos(angle), 0, math.sin(angle)) * radius
 			-- Drop to the height the character walks on.
 			local candidate = Vector3.new(clicked.X, height, clicked.Z) + offset
-			if isSameRoom(clicked, candidate) and not isOnFurniture(candidate) then
+			if isSameRoom(clicked, candidate) and not ClickToMove.isOnFurniture(candidate) then
 				table.insert(candidates, candidate)
 			end
 		end
@@ -188,7 +202,7 @@ local function findPath(path: Path, from: Vector3, clicked: Vector3, id: number)
 			if id ~= requestId then
 				return nil
 			end
-			points = computePath(path, from, candidate)
+			points = computePath(path, from, candidate, false)
 			if points then
 				return points
 			end
@@ -200,6 +214,7 @@ end
 function ClickToMove.stop()
 	requestId += 1
 	walk = nil
+	searching = false
 	local humanoid = getBody()
 	if humanoid then
 		humanoid:Move(Vector3.zero)
@@ -212,6 +227,63 @@ function ClickToMove.setEnabled(value: boolean)
 	if not value then
 		ClickToMove.stop()
 	end
+end
+
+function ClickToMove.isEnabled(): boolean
+	return enabled
+end
+
+-- What the character walks for: the player's "Order", a "Return", or nil.
+function ClickToMove.getWalk(): string?
+	return if not walk then nil elseif walk.isReturn then "Return" else "Order"
+end
+
+function ClickToMove.isSearching(): boolean
+	return searching
+end
+
+-- The corners of the walk in progress, and which one is next. The list is a new
+-- one for every walk.
+function ClickToMove.getRoute(): ({ Vector3 }?, number)
+	if walk then
+		return walk.points, walk.index
+	end
+	return nil, 0
+end
+
+-- Seconds without getting closer to the next corner.
+function ClickToMove.getStuckTime(): number
+	return if walk then os.clock() - walk.lastProgress else 0
+end
+
+-- Call this while something else moves the character, so the walk doesn't count
+-- as stuck. With a corner, the walk goes on from there.
+function ClickToMove.hold(index: number?)
+	if walk then
+		walk.index = index or walk.index
+		walk.bestDistance = math.huge
+		walk.lastProgress = os.clock()
+	end
+end
+
+-- Looks for a new way from here to where the walk leads.
+function ClickToMove.repath()
+	local active = walk
+	if active then
+		task.spawn(
+			ClickToMove.walkTo,
+			active.points[#active.points],
+			active.retries,
+			active.onArrive,
+			active.takesStairs,
+			active.isReturn
+		)
+	end
+end
+
+-- Goes up with every walk the player asked for.
+function ClickToMove.getOrders(): number
+	return orders
 end
 
 -- Gets every click on the world before the character walks. If it returns true,
@@ -229,7 +301,17 @@ function ClickToMove.getFeet(): Vector3?
 	return root.Position - Vector3.new(0, root.Size.Y / 2 + humanoid.HipHeight - 0.2, 0)
 end
 
-local function follow(points: { Vector3 }, retries: number, onArrive: (() -> ())?)
+local function follow(
+	points: { Vector3 },
+	retries: number,
+	onArrive: (() -> ())?,
+	takesStairs: boolean,
+	isReturn: boolean
+)
+	searching = false
+	if not isReturn then
+		orders += 1
+	end
 	walk = {
 		points = points,
 		index = math.min(2, #points), -- the first point is where we stand
@@ -237,6 +319,8 @@ local function follow(points: { Vector3 }, retries: number, onArrive: (() -> ())
 		lastProgress = os.clock(),
 		retries = retries,
 		onArrive = onArrive,
+		takesStairs = takesStairs,
+		isReturn = isReturn,
 	}
 end
 
@@ -246,16 +330,19 @@ function ClickToMove.walkToFirst(places: { Vector3 }, onArrive: () -> ()): boole
 	requestId += 1
 	local id = requestId
 	local feet = ClickToMove.getFeet()
+	searching = feet ~= nil and enabled
 	if not feet or not enabled then
 		return false
 	end
 	for _, place in places do
-		local points = computePath(widePath, feet, place) or computePath(tightPath, feet, place)
+		local points = if isBelow(feet, place)
+			then nil
+			else computePath(widePath, feet, place, false) or computePath(tightPath, feet, place, false)
 		if id ~= requestId then
 			return true -- replaced by a newer click
 		end
 		if points then
-			follow(points, 0, onArrive)
+			follow(points, 0, onArrive, false, false)
 			return true
 		end
 	end
@@ -264,17 +351,29 @@ function ClickToMove.walkToFirst(places: { Vector3 }, onArrive: () -> ()): boole
 end
 
 -- Walks to a world position. Returns whether there is a way to get there, and
--- the spot where the character will stop.
-function ClickToMove.walkTo(position: Vector3, retries: number?, onArrive: (() -> ())?): (boolean, Vector3)
+-- the spot where the character will stop. Only with takesStairs may the way lead
+-- to another floor. isReturn is for walks the player didn't ask for.
+function ClickToMove.walkTo(
+	position: Vector3,
+	retries: number?,
+	onArrive: (() -> ())?,
+	takesStairs: boolean?,
+	isReturn: boolean?
+): (boolean, Vector3)
+	local stairs = takesStairs == true
 	requestId += 1
 	local id = requestId
 	local feet = ClickToMove.getFeet()
+	searching = feet ~= nil
 	if not feet then
 		return false, position
 	end
-	local points = findPath(widePath, feet, position, id)
-	if not points and id == requestId then
-		points = findPath(tightPath, feet, position, id)
+	local points = nil
+	if stairs or not isBelow(feet, position) then
+		points = findPath(widePath, feet, position, id, stairs)
+		if not points and id == requestId then
+			points = findPath(tightPath, feet, position, id, stairs)
+		end
 	end
 	if id ~= requestId then
 		return true, position -- replaced by a newer click
@@ -283,9 +382,8 @@ function ClickToMove.walkTo(position: Vector3, retries: number?, onArrive: (() -
 		ClickToMove.stop()
 		return false, position
 	end
-	follow(points, retries or 0, onArrive)
-	local last = points[#points]
-	return true, last
+	follow(points, retries or 0, onArrive, stairs, isReturn == true)
+	return true, points[#points]
 end
 
 local function step()
@@ -326,7 +424,14 @@ local function step()
 			ClickToMove.stop()
 		else
 			walk = nil
-			task.spawn(ClickToMove.walkTo, active.points[#active.points], active.retries + 1, active.onArrive)
+			task.spawn(
+				ClickToMove.walkTo,
+				active.points[#active.points],
+				active.retries + 1,
+				active.onArrive,
+				active.takesStairs,
+				active.isReturn
+			)
 		end
 		return
 	end
@@ -345,20 +450,16 @@ local function onPointer(screenPosition: Vector2 | Vector3)
 	if clickHandler and clickHandler(hit) or not enabled then
 		return -- used an item, or build mode opened meanwhile
 	end
-	-- A click on stairs means to the other floor.
-	local feet = ClickToMove.getFeet()
-	local here = if feet then Floors.locate(feet) else nil
-	local stairsEnd = here and Floors.getOtherEndOf(hit.Instance, here)
-	local reachable, destination = ClickToMove.walkTo(stairsEnd or hit.Position + hit.Normal * 0.2)
-	if here and reachable and not stairsEnd then
-		-- A click on the wall behind the stairs can end halfway up. Nobody wants to
-		-- stop there, so walk on to the end.
-		stairsEnd = Floors.getOtherEndAt(destination, here)
-		if stairsEnd then
-			reachable, destination = ClickToMove.walkTo(stairsEnd)
-		end
+	if Floors.isStairs(hit.Instance) then
+		Toast.show(STAIRS_HINT)
+		return
 	end
+	local feet = ClickToMove.getFeet()
+	local reachable, destination = ClickToMove.walkTo(hit.Position + hit.Normal * 0.2)
 	ClickToMove.showMarker(destination, reachable)
+	if not reachable and feet and isBelow(feet, hit.Position) then
+		Toast.show(STAIRS_HINT)
+	end
 end
 
 function ClickToMove.start()
@@ -375,6 +476,7 @@ function ClickToMove.start()
 	player.CharacterAdded:Connect(function()
 		requestId += 1
 		walk = nil
+		searching = false
 	end)
 	RunService:BindToRenderStep("ClickToMove", Enum.RenderPriority.Character.Value + 1, step)
 end

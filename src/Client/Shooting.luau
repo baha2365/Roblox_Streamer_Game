@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
+local BackAway = require(script.Parent.BackAway)
 local FloorView = require(script.Parent.FloorView)
 local TwoHandHold = require(script.Parent.TwoHandHold)
 local Weapons = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig")).Weapons
@@ -48,7 +49,8 @@ local function turn()
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local root = humanoid and humanoid.RootPart
 	local value = character and character:FindFirstChild("AimTarget") :: ObjectValue?
-	local target = value and value.Value :: Model?
+	local zombie = value and value.Value :: Model?
+	local target: PVInstance? = zombie or BackAway.getThreat()
 	if
 		not character
 		or not humanoid
@@ -82,6 +84,24 @@ local function turn()
 		humanoid.AutoRotate = false
 	end
 	(align :: AlignOrientation).CFrame = CFrame.lookAlong(Vector3.zero, offset)
+end
+
+-- Plays the walking animation backwards while the character walks away from what
+-- it faces.
+local function updateLegs()
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = humanoid and humanoid.RootPart
+	local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
+	if not humanoid or not root or not animator then
+		return
+	end
+	local isBackwards = turning == humanoid and humanoid.MoveDirection:Dot(root.CFrame.LookVector) < -0.1
+	for _, track in animator:GetPlayingAnimationTracks() do
+		if (track.Name == "WalkAnim" or track.Name == "RunAnim") and (track.Speed < 0) ~= isBackwards then
+			track:AdjustSpeed(-track.Speed)
+		end
+	end
 end
 
 ---------------------------------------------------------------- shots
@@ -198,6 +218,7 @@ end
 function Shooting.start()
 	RunService.PreSimulation:Connect(function()
 		turn()
+		updateLegs()
 		kickArms()
 		TwoHandHold.update()
 	end)

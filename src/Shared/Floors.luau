@@ -8,6 +8,7 @@ local CollectionService = game:GetService("CollectionService")
 local TAG = "FloorBuilding"
 local ON_STAIRS = 1 -- studs above a floor from which you are on the stairs
 local NEXT_FLOOR = 2 -- this close below the next floor, you see that one
+local STEP = 2.5 -- points of a way may be this far above or below their floor
 
 export type Place = {
 	building: Model?,
@@ -91,32 +92,45 @@ function Floors.getFloorY(place: Place): number?
 	return building:GetPivot().Y + (place.floor - 1) * height
 end
 
--- The far end of stairs: up from the lower floor, down from the upper one.
-local function getOtherEnd(building: Model, stairs: Instance, viewer: Place): Vector3?
-	local index = tonumber(string.match(stairs.Name, "^Stairs(%d+)$"))
-	if not index then
-		return nil
-	end
-	local goesDown = viewer.building == building and viewer.floor > index
-	local position = stairs:GetAttribute(if goesDown then "Bottom" else "Top") :: Vector3
-	return building:GetPivot():PointToWorldSpace(position)
-end
-
--- Where a click on an instance leads, if it is part of stairs.
-function Floors.getOtherEndOf(instance: Instance, viewer: Place): Vector3?
-	local building = Floors.getBuildingOf(instance)
-	return if building and instance.Parent then getOtherEnd(building, instance.Parent, viewer) else nil
-end
-
--- The same for a point halfway up some stairs.
-function Floors.getOtherEndAt(point: Vector3, viewer: Place): Vector3?
-	local place = Floors.locate(point)
+-- Where somebody inside a building arrives when it takes the stairs to a floor,
+-- or nil if it is already there.
+function Floors.getLanding(place: Place, floor: number): Vector3?
 	local building = place.building
-	if not building or place.low == place.high then
+	if not building or (place.low == floor and place.high == floor) then
 		return nil
 	end
-	local stairs = building:FindFirstChild(`Stairs{place.low}`)
-	return if stairs then getOtherEnd(building, stairs, viewer) else nil
+	local goesUp = floor > place.low
+	local stairs = building:FindFirstChild(`Stairs{if goesUp then floor - 1 else floor}`)
+	local position = stairs and stairs:GetAttribute(if goesUp then "Top" else "Bottom") :: Vector3?
+	return if position then building:GetPivot():PointToWorldSpace(position) else nil
+end
+
+-- True if a way leads to another floor than the one it starts on. On the stairs,
+-- both of their floors are fine.
+function Floors.changesFloor(from: Place, points: { Vector3 }): boolean
+	local building = from.building
+	for _, point in points do
+		if building then
+			local _, height = getShape(building)
+			local y = point.Y - building:GetPivot().Y
+			if y < (from.low - 1) * height - STEP or y > (from.high - 1) * height + STEP then
+				return true
+			end
+		else
+			local other = Floors.locate(point).building
+			if other and point.Y > other:GetPivot().Y + STEP then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- True for the steps between two floors.
+function Floors.isStairs(instance: Instance): boolean
+	return Floors.getBuildingOf(instance) ~= nil
+		and instance.Parent ~= nil
+		and string.match(instance.Parent.Name, "^Stairs%d+$") ~= nil
 end
 
 -- The walls and floors of every building, for checking if something stands

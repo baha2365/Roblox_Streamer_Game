@@ -158,6 +158,11 @@ function FloorView.update()
 	end
 end
 
+-- True if this player sees that floor of a building right now.
+function FloorView.isShown(building: Model, floor: number): boolean
+	return shown[building] == floor
+end
+
 -- True for a zombie or another player on a floor this player can't see.
 function FloorView.isBodyHidden(body: Model): boolean
 	return hiddenBodies[body] == true
