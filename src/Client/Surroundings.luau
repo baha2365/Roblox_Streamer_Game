@@ -25,6 +25,7 @@ local Surroundings = {
 	RADIUS = 7, -- cells from the character to the edge of the grid
 	OPEN_RADIUS = 3, -- cells that countFree looks around each one
 	BLOCKED = 1000, -- the price of a cell that a zombie stands on
+	SQUEEZE = 20, -- and of one beside it, for a body that is even closer to it
 }
 
 local zombies: { Zombie } = {}
@@ -108,6 +109,7 @@ end
 
 local known: { [number]: { isFree: boolean, untilTime: number } } = {}
 local knownHeight = 0
+local ownGap = math.huge -- studs from the character to the nearest zombie
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 rayParams.RespectCanCollide = true
@@ -299,6 +301,7 @@ function Surroundings.prepare(feet: Vector3)
 		table.clear(known)
 		knownHeight = height
 	end
+	ownGap = Surroundings.getGap(feet)
 	ignoreBodies()
 end
 
@@ -306,7 +309,7 @@ end
 function Surroundings.getPrice(point: Vector3): number
 	local gap = Surroundings.getGap(point)
 	if gap < TOUCH then
-		return Surroundings.BLOCKED
+		return if gap > ownGap then Surroundings.SQUEEZE else Surroundings.BLOCKED
 	end
 	return 1 + DANGER * math.max(0, 1 - gap / DANGER_RADIUS)
 end

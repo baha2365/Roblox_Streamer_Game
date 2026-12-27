@@ -142,6 +142,7 @@ return {
 	BackAway = {
 		Speed = 5, -- studs per second; keep it below the WalkSpeed of Zombies
 		StartDistance = 12, -- a zombie this close makes the character back away
+		GetUpDistance = 20, -- and this close, get up from furniture, which takes a moment
 		SafeDistance = 15, -- and no zombie closer than this lets it stop
 		ReturnDelay = 0.5, -- seconds without zombies before it walks back
 	},

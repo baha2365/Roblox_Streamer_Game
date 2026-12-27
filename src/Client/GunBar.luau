@@ -1,6 +1,7 @@
 --!strict
 -- The guns at the bottom of the screen. Pick one with 1, 2, 3 or by pressing its
--- button; the one in the hand is green. Replaces Roblox's own Backpack bar.
+-- button; the one in the hand is green. Pick that one again to put it away and go
+-- with empty hands. Replaces Roblox's own Backpack bar.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterGui = game:GetService("StarterGui")
@@ -18,9 +19,17 @@ local GunBar = {}
 local function pick(name: string)
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not character or not humanoid or humanoid.Health <= 0 then
+		return
+	end
+	local held = character:FindFirstChildOfClass("Tool")
+	if held and held.Name == name then
+		humanoid:UnequipTools()
+		return
+	end
 	local backpack = player:FindFirstChildOfClass("Backpack")
 	local tool = backpack and backpack:FindFirstChild(name)
-	if humanoid and humanoid.Health > 0 and tool and tool:IsA("Tool") then
+	if tool and tool:IsA("Tool") then
 		humanoid:EquipTool(tool)
 	end
 end

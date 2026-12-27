@@ -131,6 +131,12 @@ local function onClick(hit: RaycastResult): boolean
 	return true
 end
 
+-- Gets up from the furniture; returns when the character stands beside it. A
+-- click on something else still counts.
+function UseItems.getUp()
+	standUp()
+end
+
 -- Drops whatever the character is doing or about to do.
 function UseItems.cancel()
 	clickId += 1

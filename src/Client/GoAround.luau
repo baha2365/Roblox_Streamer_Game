@@ -114,10 +114,11 @@ end
 local function plan(feet: Vector3, way: { Vector3 })
 	Surroundings.prepare(feet)
 	local middle = Surroundings.toCell(feet)
+	local ownGap = getGap(feet, feet, false)
 	local costs, cells, previous = Surroundings.flood({ feet }, middle, function(point)
 		local gap = getGap(point, feet, false)
 		if gap < TOUCH then
-			return Surroundings.BLOCKED
+			return if gap > ownGap then Surroundings.SQUEEZE else Surroundings.BLOCKED
 		end
 		return 1 + CARE * math.max(0, 1 - gap / CARE_RADIUS)
 	end)

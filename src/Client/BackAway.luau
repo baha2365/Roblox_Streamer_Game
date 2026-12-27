@@ -1,8 +1,8 @@
 --!strict
 -- While the player's character stands somewhere and a zombie comes too close, it
 -- walks backwards slowly to the safest place around, still facing the zombie.
--- When the zombies are dead it walks back to where it stood. Anything the player
--- clicks goes first. The numbers are in GameConfig.BackAway.
+-- When the zombies are dead it walks back to where it stood. If it sits or lies,
+-- it gets up first. Anything the player clicks goes first. The numbers are in GameConfig.BackAway.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -13,6 +13,7 @@ local Floors = require(Shared:WaitForChild("Floors"))
 local ClickToMove = require(script.Parent.ClickToMove)
 local GoAround = require(script.Parent.GoAround)
 local Surroundings = require(script.Parent.Surroundings)
+local UseItems = require(script.Parent.UseItems)
 
 local CHOOSE_TIME = 0.25 -- seconds between choosing where to go
 local RETURN_TRIES = 3
@@ -38,6 +39,7 @@ local post: Vector3? = nil
 local retreating = false
 local retreats = 0 -- counted, to notice that one has ended
 local choosing = false
+local gettingUp = false
 local orders = 0
 local choseAt = 0
 local dangerAt = 0 -- when a zombie was last around
@@ -127,13 +129,38 @@ local function goBack(target: Vector3)
 	end
 end
 
+-- On furniture: gets up when a zombie comes too close.
+local function watch(root: BasePart, feet: Vector3)
+	if gettingUp or not ClickToMove.isEnabled() then
+		return
+	end
+	Surroundings.look(root, feet)
+	local nearest = Surroundings.getNearest()
+	if nearest and nearest.distance < Config.GetUpDistance then
+		gettingUp = true
+		task.spawn(function()
+			pcall(UseItems.getUp)
+			gettingUp = false
+		end)
+	end
+end
+
 local function step(deltaTime: number)
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local root = humanoid and humanoid.RootPart
 	local feet = ClickToMove.getFeet()
-	if not character or not humanoid or not root or not feet or character:GetAttribute("Action") then
-		forget() -- dead, or on furniture
+	if not character or not humanoid or not root or not feet then
+		forget() -- dead
+		return
+	end
+	if character:GetAttribute("Action") then
+		forget()
+		watch(root, feet)
+		return
+	end
+	if gettingUp or root:FindFirstChild("FurnitureWeld") then
+		forget() -- not standing on the ground yet
 		return
 	end
 	if orders ~= ClickToMove.getOrders() then

@@ -1,8 +1,8 @@
 --!strict
 -- Gives every character its guns: the first one in the hand, the others in the
--- Backpack, where the player picks them (see Client.GunBar). The gun goes away while the character uses
--- furniture (the "Action" attribute, see Interactions) and comes back afterwards,
--- unless the player had put it away.
+-- Backpack, where the player picks them or puts them away (see Client.GunBar).
+-- The gun goes away while the character uses furniture (the "Action" attribute,
+-- see Interactions) and comes back afterwards, unless the hands were empty.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
@@ -19,7 +19,8 @@ local function onCharacter(player: Player, character: Model)
 
 	local usingFurniture = false
 	local stowed: Tool? = nil -- comes back when the character is done
-	local lastGun: Tool? = nil -- the one to go back to after food or a drink
+	-- The one to go back to after food or a drink; nil with empty hands.
+	local lastGun: Tool? = nil
 
 	local function stow()
 		local tool = character:FindFirstChildOfClass("Tool")
@@ -64,6 +65,17 @@ local function onCharacter(player: Player, character: Model)
 		if usingFurniture and child:IsA("Tool") then
 			task.defer(stow)
 		end
+	end)
+	character.ChildRemoved:Connect(function(child)
+		if child ~= lastGun then
+			return
+		end
+		task.defer(function()
+			-- Not if food, a drink or furniture took its place.
+			if lastGun == child and not usingFurniture and not character:FindFirstChildOfClass("Tool") then
+				lastGun = nil
+			end
+		end)
 	end)
 	update()
 end
