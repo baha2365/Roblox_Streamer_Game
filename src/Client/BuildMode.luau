@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
+local Floors = require(ReplicatedStorage.Shared.Floors)
 local HousePlan = require(ReplicatedStorage.Shared.House.HousePlan)
 local CameraController = require(script.Parent.CameraController)
 local ClickToMove = require(script.Parent.ClickToMove)
@@ -21,6 +22,7 @@ local toggleAction = inputs:WaitForChild("GameplayContext"):WaitForChild("Toggle
 
 local RAY_LENGTH = 1000
 local CLICK_PIXELS = 8 -- moving less than this is a click, not a drag
+local NOT_YOURS = "You can only rebuild your own house"
 local LIFT = 0.25 -- studs a carried item floats above the floor
 local GOOD_COLOR = Color3.new(1, 1, 1)
 local BAD_COLOR = Color3.fromRGB(235, 80, 80)
@@ -355,6 +357,12 @@ local function onPress()
 		return
 	end
 	local hit = raycast()
+	if hit and Floors.getBuildingOf(hit.Instance) then
+		hideArrows()
+		updateHud()
+		Toast.show(NOT_YOURS)
+		return
+	end
 	local item = hit and findTagged(hit.Instance, "BuildItem")
 	local wall = hit and findTagged(hit.Instance, "CutawayWall")
 	if item then
@@ -444,6 +452,10 @@ end
 
 function BuildMode.setActive(value: boolean)
 	if active == value then
+		return
+	end
+	if value and not HouseClient.isOwner() then
+		Toast.show(NOT_YOURS)
 		return
 	end
 	putBack()

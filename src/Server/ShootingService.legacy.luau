@@ -8,6 +8,7 @@ local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Floors = require(ReplicatedStorage.Shared.Floors)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Config = GameConfig.Shooting
 local Shot = ReplicatedStorage.Remotes.Shot
@@ -76,14 +77,24 @@ local function canSee(eye: Vector3, zombie: Model): boolean
 end
 
 -- The range is measured along the ground, like the circle the player sees (see
--- Client.RangeCircle). A zombie outside it is never shot.
-local function findTarget(eye: Vector3, root: BasePart, range: number, current: Instance?): Model?
+-- Client.RangeCircle). A zombie outside it, or on another floor, is never shot.
+local function findTarget(
+	eye: Vector3,
+	root: BasePart,
+	place: Floors.Place,
+	range: number,
+	current: Instance?
+): Model?
 	local best, bestDistance = nil :: Model?, math.huge
 	for _, zombie in CollectionService:GetTagged("Zombie") do
 		if zombie:IsA("Model") and isAlive(zombie) then
 			local offset = (zombie:GetPivot().Position - root.Position) * Vector3.new(1, 0, 1)
 			local distance = offset.Magnitude
 			if distance > range then
+				continue
+			end
+			local feet = Floors.getFeet(zombie)
+			if not feet or not Floors.isSameFloor(place, Floors.locate(feet)) then
 				continue
 			end
 			if zombie == current then
@@ -117,7 +128,8 @@ local function think(character: Model)
 	end
 
 	local now = os.clock()
-	local target = findTarget(head.Position, root, weapon.Range, aim.value.Value)
+	local place = Floors.locate(Floors.getFeet(character) or root.Position)
+	local target = findTarget(head.Position, root, place, weapon.Range, aim.value.Value)
 	if target ~= aim.value.Value then
 		aim.value.Value = target
 		aim.since = now

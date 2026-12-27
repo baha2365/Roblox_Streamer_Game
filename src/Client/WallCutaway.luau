@@ -5,6 +5,8 @@
 local CollectionService = game:GetService("CollectionService")
 local RunService = game:GetService("RunService")
 
+local FloorView = require(script.Parent.FloorView)
+
 local WALL_TAG = "CutawayWall"
 local UPPER_TAG = "WallUpper"
 
@@ -25,13 +27,14 @@ local function setCut(wall: Instance, cut: boolean)
 			local normal = transparencies[part] or part.Transparency
 			transparencies[part] = normal
 			part.Transparency = if cut then 1 else normal
-			part.CastShadow = not cut
+			part.CastShadow = not cut and part.LocalTransparencyModifier < 1 -- see FloorView
 			hiddenParts[part] = if cut then true else nil
 		end
 	end
 end
 
 local function update()
+	FloorView.update()
 	local cameraPosition = workspace.CurrentCamera.CFrame.Position
 	for _, wall in CollectionService:GetTagged(WALL_TAG) do
 		if wall:IsA("Model") then
@@ -40,15 +43,15 @@ local function update()
 			local outward = wall:GetAttribute("Outward") :: Vector3?
 			local pivot = wall:GetPivot()
 			local cut = outward == nil or outward:Dot(pivot:PointToObjectSpace(cameraPosition)) > 0
-			setCut(wall, cut)
+			setCut(wall, cut and not FloorView.keepsWalls(wall))
 		end
 	end
 end
 
--- Wall parts this player can't see right now. Raycasts should ignore them.
+-- Walls and floors this player can't see right now. Raycasts should ignore them.
 -- (CanQuery = false isn't enough: it has no effect while a part is solid.)
 function WallCutaway.getHiddenParts(): { Instance }
-	local parts: { Instance } = {}
+	local parts = FloorView.getHiddenFolders()
 	for part in hiddenParts do
 		table.insert(parts, part)
 	end

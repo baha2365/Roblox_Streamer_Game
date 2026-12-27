@@ -1,6 +1,7 @@
 --!strict
 -- The client's copy of the house. Previews change parts on this screen only;
 -- commits ask the server and fall back to the real house if it says no.
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local House = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("House")
@@ -16,6 +17,11 @@ local previewing = false
 
 function HouseClient.getState(): HousePlan.State
 	return state
+end
+
+-- Only the owner may change the house. The server checks this again.
+function HouseClient.isOwner(): boolean
+	return map:GetAttribute("OwnerId") == Players.LocalPlayer.UserId
 end
 
 function HouseClient.preview(preview: HousePlan.State)

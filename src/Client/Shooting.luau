@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
+local FloorView = require(script.Parent.FloorView)
 local TwoHandHold = require(script.Parent.TwoHandHold)
 local Weapons = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig")).Weapons
 
@@ -142,6 +143,9 @@ local function drawTrace(from: Vector3, to: Vector3)
 end
 
 local function onShot(character: Model?, zombie: Model?, position: Vector3)
+	if character and FloorView.isBodyHidden(character) or zombie and FloorView.isBodyHidden(zombie) then
+		return -- on a floor this player can't see
+	end
 	local tool = character and character:FindFirstChildOfClass("Tool")
 	local weapon = tool and Weapons[tool.Name]
 	local muzzle = tool and tool:FindFirstChild("Muzzle", true) :: Attachment?

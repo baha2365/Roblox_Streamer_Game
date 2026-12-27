@@ -8,6 +8,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
+local Floors = require(ReplicatedStorage.Shared.Floors)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Config = GameConfig.Zombies
 local Movement = GameConfig.Movement
@@ -69,11 +70,13 @@ local function getNearest(position: Vector3): (BasePart?, number)
 	return nearest, distance
 end
 
--- True if no wall stands between a zombie and a character.
+-- True if no wall or floor stands between a zombie and a character.
 local function isOpen(from: Vector3, to: Vector3): boolean
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
-	params.FilterDescendantsInstances = { workspace.TestMap.House.Walls }
+	local solids = Floors.getSolids()
+	table.insert(solids, workspace.TestMap.House.Walls)
+	params.FilterDescendantsInstances = solids
 	return workspace:Raycast(from, to - from, params) == nil
 end
 

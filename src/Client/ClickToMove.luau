@@ -9,6 +9,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.GameConfig).Movement
+local Floors = require(ReplicatedStorage.Shared.Floors)
 local WallCutaway = require(script.Parent.WallCutaway)
 local context = ReplicatedStorage:WaitForChild("Inputs"):WaitForChild("GameplayContext") :: InputContext
 
@@ -67,6 +68,10 @@ local function raycastFromScreen(screenPosition: Vector2 | Vector3): RaycastResu
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	local ignored = WallCutaway.getHiddenParts()
+	-- Railings in front of the stairs would catch clicks meant for the stairs.
+	for _, railing in CollectionService:GetTagged("ClickThrough") do
+		table.insert(ignored, railing)
+	end
 	for _, other in Players:GetPlayers() do
 		if other.Character then
 			table.insert(ignored, other.Character)
@@ -135,12 +140,26 @@ local function isOnFurniture(point: Vector3): boolean
 		if blocker:IsA("BasePart") then
 			local offset = blocker.CFrame:PointToObjectSpace(point)
 			local half = blocker.Size / 2
-			if math.abs(offset.X) < half.X + 1 and math.abs(offset.Z) < half.Z + 1 then
+			-- Furniture on other floors doesn't count.
+			local isNear = math.abs(offset.Y) < half.Y + 4
+			if isNear and math.abs(offset.X) < half.X + 1 and math.abs(offset.Z) < half.Z + 1 then
 				return true
 			end
 		end
 	end
 	return false
+end
+
+-- The height the character would walk on at a point it can't stand on exactly.
+local function getWalkHeight(from: Vector3, clicked: Vector3): number
+	local here = Floors.locate(from)
+	local floorY = Floors.getFloorY(here)
+	if not floorY or not here.building then
+		return from.Y
+	end
+	local there = Floors.locate(clicked)
+	-- From inside a building to outside means down on the ground.
+	return if there.building == here.building then floorY else here.building:GetPivot().Y
 end
 
 -- Path to the clicked point, or to the closest reachable spot around it.
@@ -149,13 +168,14 @@ local function findPath(path: Path, from: Vector3, clicked: Vector3, id: number)
 	if points then
 		return points
 	end
+	local height = getWalkHeight(from, clicked)
 	for _, radius in Config.SearchRadii do
 		local candidates = {}
 		for i = 1, Config.SearchDirections do
 			local angle = i / Config.SearchDirections * 2 * math.pi
 			local offset = Vector3.new(math.cos(angle), 0, math.sin(angle)) * radius
 			-- Drop to the height the character walks on.
-			local candidate = Vector3.new(clicked.X, from.Y, clicked.Z) + offset
+			local candidate = Vector3.new(clicked.X, height, clicked.Z) + offset
 			if isSameRoom(clicked, candidate) and not isOnFurniture(candidate) then
 				table.insert(candidates, candidate)
 			end
@@ -265,7 +285,7 @@ function ClickToMove.walkTo(position: Vector3, retries: number?, onArrive: (() -
 	end
 	follow(points, retries or 0, onArrive)
 	local last = points[#points]
-	return true, Vector3.new(last.X, feet.Y, last.Z)
+	return true, last
 end
 
 local function step()
@@ -325,7 +345,19 @@ local function onPointer(screenPosition: Vector2 | Vector3)
 	if clickHandler and clickHandler(hit) or not enabled then
 		return -- used an item, or build mode opened meanwhile
 	end
-	local reachable, destination = ClickToMove.walkTo(hit.Position + hit.Normal * 0.2)
+	-- A click on stairs means to the other floor.
+	local feet = ClickToMove.getFeet()
+	local here = if feet then Floors.locate(feet) else nil
+	local stairsEnd = here and Floors.getOtherEndOf(hit.Instance, here)
+	local reachable, destination = ClickToMove.walkTo(stairsEnd or hit.Position + hit.Normal * 0.2)
+	if here and reachable and not stairsEnd then
+		-- A click on the wall behind the stairs can end halfway up. Nobody wants to
+		-- stop there, so walk on to the end.
+		stairsEnd = Floors.getOtherEndAt(destination, here)
+		if stairsEnd then
+			reachable, destination = ClickToMove.walkTo(stairsEnd)
+		end
+	end
 	ClickToMove.showMarker(destination, reachable)
 end
 

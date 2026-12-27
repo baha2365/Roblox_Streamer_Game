@@ -2,8 +2,10 @@
 -- Owns the house. Clients ask for changes; this checks them with the same
 -- rules the client previews with, applies them and tells everyone.
 --
--- There is one shared test house for now, and everyone may edit it. When
--- players get their own plots, check here that the player owns this one.
+-- Only the owner may change a house. There is one test house for now: it belongs
+-- to the first player, and to the next one when that player leaves. Its map
+-- carries the owner in the OwnerId attribute. Other buildings, such as
+-- Workspace.Buildings, are not in the house data, so nobody can change them.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -96,7 +98,32 @@ Remotes.GetHouse.OnServerInvoke = function()
 	return state
 end
 
-Remotes.EditHouse.OnServerInvoke = function(_player, action: any, ...)
+local function giveToNextPlayer(leaving: Player?)
+	local owner: Player? = nil
+	for _, player in Players:GetPlayers() do
+		if player ~= leaving then
+			owner = player
+			break
+		end
+	end
+	map:SetAttribute("OwnerId", if owner then owner.UserId else nil)
+end
+Players.PlayerAdded:Connect(function(player)
+	if not map:GetAttribute("OwnerId") then
+		map:SetAttribute("OwnerId", player.UserId)
+	end
+end)
+Players.PlayerRemoving:Connect(function(player)
+	if map:GetAttribute("OwnerId") == player.UserId then
+		giveToNextPlayer(player)
+	end
+end)
+giveToNextPlayer(nil)
+
+Remotes.EditHouse.OnServerInvoke = function(player, action: any, ...)
+	if map:GetAttribute("OwnerId") ~= player.UserId then
+		return false, "You can only rebuild your own house"
+	end
 	local edit = if type(action) == "string" then edits[action] else nil
 	if not edit then
 		return false, "Unknown edit"

@@ -112,6 +112,9 @@ local function update(dt: number)
 			current.focus = target.focus
 			hasFocus = true
 		end
+	elseif root then
+		-- Stay on the character's floor while it takes the stairs.
+		target.focus = Vector3.new(target.focus.X, root.Position.Y, target.focus.Z)
 	end
 
 	-- Frame-rate independent easing.
