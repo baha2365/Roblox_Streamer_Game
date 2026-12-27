@@ -101,6 +101,22 @@ return {
 		WalkAnimationSpeed = 0.55, -- how fast the legs move; change it with WalkSpeed
 	},
 
+	-- The dog of every player. It walks where its owner walked, so it uses doors
+	-- and stairs. It isn't solid: it never blocks the character or a zombie.
+	Dog = {
+		Breed = "GermanShepherd", -- the model in ServerStorage.Dogs
+		WalkSpeed = 6, -- studs per second, for short ways
+		RunSpeed = 18, -- the most it can run; the character walks at 14
+		FollowDistance = 8, -- it starts to follow when the owner is this far away
+		StopDistance = 5, -- and stops this far from the owner
+		AsideDistance = 2.5, -- it steps aside when the owner walks this close to it
+		SitTime = 8, -- seconds the owner stands still before the dog sits down
+		LieTime = 25, -- and before it lies down
+		AlertDistance = 30, -- with a zombie this close it stays on its feet
+		LostDistance = 60, -- farther away than this, it appears beside the owner
+		LostTime = 4, -- and also after this many seconds without a way to the owner
+	},
+
 	-- The weapons every character starts with, in the order of the buttons. The
 	-- first one is in the hand. The keys are in ReplicatedStorage.Inputs.GunContext.
 	StartingWeapons = { "Pistol", "AK47", "Shotgun", "Knife" },
@@ -202,6 +218,11 @@ return {
 		Sit = "rbxassetid://94613268776174",
 		Lie = "rbxassetid://87108286177052",
 		Type = "rbxassetid://118036719920657",
+		DogIdle = "rbxassetid://75703650160932",
+		DogWalk = "rbxassetid://78757889105512", -- made for 6 studs per second
+		DogRun = "rbxassetid://117113449717893", -- made for 16 studs per second
+		DogSit = "rbxassetid://72620076015613",
+		DogLie = "rbxassetid://110224100500775",
 		ZombieWalk = "rbxassetid://616168032", -- made by Roblox
 		ZombieIdle = "rbxassetid://616158929", -- made by Roblox
 		ZombieHit = "rbxassetid://522635514", -- made by Roblox

@@ -1,7 +1,7 @@
 --!strict
 -- Shows only the floor this player's character is on, together with the stairs
 -- that lead up and down from it. Every other floor is invisible, and so are the
--- zombies and players there. From outside, the whole building is visible,
+-- zombies, dogs and players there. From outside, the whole building is visible,
 -- unless it stands in front of the character.
 --
 -- Only this player's view changes: hidden floors stay solid, so everybody can
@@ -133,9 +133,9 @@ function FloorView.update()
 	end
 
 	local bodies: { Model } = {}
-	for _, tag in { "Zombie", "DeadZombie" } do
-		for _, zombie in CollectionService:GetTagged(tag) do
-			table.insert(bodies, zombie :: Model)
+	for _, tag in { "Zombie", "DeadZombie", "Dog" } do
+		for _, body in CollectionService:GetTagged(tag) do
+			table.insert(bodies, body :: Model)
 		end
 	end
 	for _, other in Players:GetPlayers() do
