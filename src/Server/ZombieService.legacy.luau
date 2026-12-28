@@ -10,6 +10,7 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local Floors = require(ReplicatedStorage.Shared.Floors)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
+local PathRepair = require(ReplicatedStorage.Shared.PathRepair)
 local Config = GameConfig.Zombies
 local Movement = GameConfig.Movement
 
@@ -110,7 +111,7 @@ local function computePath(path: Path, from: Vector3, to: Vector3): { Vector3 }?
 	for _, waypoint in path:GetWaypoints() do
 		table.insert(points, waypoint.Position)
 	end
-	return if #points > 0 then points else nil
+	return if #points > 0 then PathRepair.repair(points) else nil
 end
 
 local function getFeet(humanoid: Humanoid, root: BasePart): Vector3
@@ -333,19 +334,25 @@ local function onDied(zombie: Model, root: BasePart)
 end
 
 local function pickSpawn(): BasePart?
-	local far, farthest, best = {}, nil :: BasePart?, 0
+	local good, farthest, best = {}, nil :: BasePart?, 0
+	local nearestFar, least = nil :: BasePart?, math.huge
 	for _, part in spawns:GetChildren() do
 		if part:IsA("BasePart") then
 			local _, distance = getNearest(part.Position)
 			if distance >= Config.MinSpawnDistance then
-				table.insert(far, part)
+				if distance <= Config.MaxSpawnDistance then
+					table.insert(good, part)
+				end
+				if distance < least then
+					nearestFar, least = part, distance
+				end
 			end
 			if distance > best then
 				farthest, best = part, distance
 			end
 		end
 	end
-	return if #far > 0 then far[math.random(#far)] else farthest
+	return if #good > 0 then good[math.random(#good)] else nearestFar or farthest
 end
 
 local function spawnZombie()

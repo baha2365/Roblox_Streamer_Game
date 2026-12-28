@@ -22,14 +22,13 @@ local shown: { [Model]: number } = {} -- the visible floor of each building
 local hiddenFolders: { [Instance]: boolean } = {}
 local watched: { [Instance]: boolean } = {}
 local hiddenBodies: { [Model]: boolean } = {}
-local buildingOfWall: { [Instance]: Model | false } = {}
 local here: Floors.Place? = nil -- where this player's character is
 
 local function setPartHidden(instance: Instance, hidden: boolean)
 	if instance:IsA("BasePart") then
 		-- WallCutaway uses Transparency; the two add up.
 		instance.LocalTransparencyModifier = if hidden then 1 else 0
-		instance.CastShadow = not hidden and instance.Transparency < 1
+		instance.CastShadow = not hidden and instance.Transparency < 1 and not instance:HasTag("NoShadow")
 	elseif instance:IsA("LayerCollector") then
 		instance.Enabled = not hidden
 	end
@@ -168,15 +167,9 @@ function FloorView.isBodyHidden(body: Model): boolean
 	return hiddenBodies[body] == true
 end
 
--- True for the walls of a building that is seen from outside. Those are never
--- cut away.
-function FloorView.keepsWalls(wall: Instance): boolean
-	local building = buildingOfWall[wall]
-	if building == nil then
-		building = Floors.getBuildingOf(wall) or false
-		buildingOfWall[wall] = building :: any
-	end
-	return building ~= false and shown[building :: Model] == WHOLE
+-- True for a building that is seen from outside. Its walls are never cut away.
+function FloorView.isWhole(building: Model): boolean
+	return shown[building] == WHOLE
 end
 
 -- What clicks should go through.

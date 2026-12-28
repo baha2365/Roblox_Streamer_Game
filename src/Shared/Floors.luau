@@ -17,6 +17,41 @@ export type Place = {
 	high: number,
 }
 
+-- Buildings never move, so what is known about them is kept.
+type Shape = { building: Model, count: number, height: number, half: Vector2, pivot: CFrame }
+local shapes: { [Model]: Shape }? = nil
+local solids: { Instance }? = nil
+local solidsAt = 0
+local SOLIDS_TIME = 2 -- seconds; on a client, parts may arrive late
+
+local function forget()
+	shapes = nil
+	solids = nil
+end
+CollectionService:GetInstanceAddedSignal(TAG):Connect(forget)
+CollectionService:GetInstanceRemovedSignal(TAG):Connect(forget)
+
+local function getShapes(): { [Model]: Shape }
+	local known = shapes
+	if not known then
+		known = {} :: { [Model]: Shape }
+		for _, building in CollectionService:GetTagged(TAG) do
+			local count = building:GetAttribute("Floors")
+			if count and building:IsDescendantOf(workspace) then
+				known[building] = {
+					building = building,
+					count = count,
+					height = building:GetAttribute("FloorHeight"),
+					half = building:GetAttribute("HalfSize"),
+					pivot = building:GetPivot(),
+				}
+			end
+		end
+		shapes = known
+	end
+	return known :: { [Model]: Shape }
+end
+
 local Floors = {}
 
 function Floors.getBuildings(): { Model }
@@ -44,16 +79,10 @@ function Floors.getFeet(model: Model): Vector3?
 	return root.Position - Vector3.new(0, root.Size.Y / 2 + humanoid.HipHeight, 0)
 end
 
-local function getShape(building: Model): (number, number, Vector2)
-	return building:GetAttribute("Floors") :: any,
-		building:GetAttribute("FloorHeight") :: any,
-		building:GetAttribute("HalfSize") :: any
-end
-
 function Floors.locate(feet: Vector3): Place
-	for _, building in Floors.getBuildings() do
-		local count, height, half = getShape(building)
-		local at = building:GetPivot():PointToObjectSpace(feet)
+	for building, shape in getShapes() do
+		local count, height, half = shape.count, shape.height, shape.half
+		local at = shape.pivot:PointToObjectSpace(feet)
 		if math.abs(at.X) < half.X and math.abs(at.Z) < half.Y and at.Y > -3 and at.Y < count * height then
 			-- Half a stud of tolerance, because feet are never exactly on the floor.
 			local floor = math.clamp(math.floor((at.Y + 0.5) / height) + 1, 1, count)
@@ -84,12 +113,8 @@ end
 
 -- The height of the floor somebody at this place walks on.
 function Floors.getFloorY(place: Place): number?
-	local building = place.building
-	if not building then
-		return nil
-	end
-	local _, height = getShape(building)
-	return building:GetPivot().Y + (place.floor - 1) * height
+	local shape = place.building and getShapes()[place.building]
+	return if shape then shape.pivot.Y + (place.floor - 1) * shape.height else nil
 end
 
 -- Where somebody inside a building arrives when it takes the stairs to a floor,
@@ -108,11 +133,11 @@ end
 -- True if a way leads to another floor than the one it starts on. On the stairs,
 -- both of their floors are fine.
 function Floors.changesFloor(from: Place, points: { Vector3 }): boolean
-	local building = from.building
+	local shape = from.building and getShapes()[from.building]
 	for _, point in points do
-		if building then
-			local _, height = getShape(building)
-			local y = point.Y - building:GetPivot().Y
+		if shape then
+			local height = shape.height
+			local y = point.Y - shape.pivot.Y
 			if y < (from.low - 1) * height - STEP or y > (from.high - 1) * height + STEP then
 				return true
 			end
@@ -136,18 +161,30 @@ end
 -- The walls and floors of every building, for checking if something stands
 -- between two points.
 function Floors.getSolids(): { Instance }
-	local solids: { Instance } = {}
-	for _, building in Floors.getBuildings() do
-		for _, folder in building:GetChildren() do
-			for _, name in { "Walls", "Slab" } do
-				local solid = folder:FindFirstChild(name)
-				if solid then
-					table.insert(solids, solid)
+	local known = solids
+	if not known or os.clock() - solidsAt > SOLIDS_TIME then
+		known = {} :: { Instance }
+		for _, building in Floors.getBuildings() do
+			for _, folder in building:GetChildren() do
+				for _, name in { "Walls", "Slab" } do
+					local solid = folder:FindFirstChild(name)
+					if solid then
+						table.insert(known :: { Instance }, solid)
+					end
 				end
 			end
 		end
+		solids = known
+		solidsAt = os.clock()
 	end
-	return solids
+	return table.clone(known :: { Instance }) -- others add to it
+end
+
+-- The walls of the player's house, which is not one of the buildings.
+function Floors.getHouseWalls(): Instance?
+	local map = workspace:FindFirstChild("TestMap")
+	local house = map and map:FindFirstChild("House")
+	return house and house:FindFirstChild("Walls")
 end
 
 return Floors

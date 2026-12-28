@@ -11,6 +11,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.GameConfig).Movement
 local Floors = require(ReplicatedStorage.Shared.Floors)
+local PathRepair = require(ReplicatedStorage.Shared.PathRepair)
 local Toast = require(script.Parent.Toast)
 local WallCutaway = require(script.Parent.WallCutaway)
 local context = ReplicatedStorage:WaitForChild("Inputs"):WaitForChild("GameplayContext") :: InputContext
@@ -132,7 +133,7 @@ local function computePath(path: Path, from: Vector3, to: Vector3, takesStairs: 
 	if #points == 0 or (not takesStairs and Floors.changesFloor(Floors.locate(from), points)) then
 		return nil
 	end
-	return points
+	return PathRepair.repair(points)
 end
 
 -- True if a point can only be reached by going down first, which is quicker to
@@ -146,23 +147,74 @@ end
 local function isSameRoom(a: Vector3, b: Vector3): boolean
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
-	params.FilterDescendantsInstances = CollectionService:GetTagged("CutawayWall")
+	local walls = Floors.getSolids()
+	local houseWalls = Floors.getHouseWalls()
+	if houseWalls then
+		table.insert(walls, houseWalls)
+	end
+	params.FilterDescendantsInstances = walls
 	local origin = Vector3.new(a.X, b.Y + 2, a.Z)
 	return workspace:Raycast(origin, b + Vector3.new(0, 2, 0) - origin, params) == nil
+end
+
+-- The invisible parts around furniture. Those in buildings never move, so they
+-- are sorted by place: there are hundreds, and this is asked very often.
+local AREA = 16 -- studs
+local fixedBlockers: { [number]: { BasePart } } = {}
+local otherBlockers: { [BasePart]: boolean } = {}
+
+local function getArea(x: number, z: number): number
+	return math.floor(x / AREA) * 4096 + math.floor(z / AREA)
+end
+
+local function addBlocker(blocker: Instance)
+	if not blocker:IsA("BasePart") then
+		return
+	elseif not Floors.getBuildingOf(blocker) then
+		otherBlockers[blocker] = true
+		return
+	end
+	local reach = Vector2.new(blocker.Size.X, blocker.Size.Z).Magnitude / 2 + 1.5
+	local position = blocker.Position
+	local areas = {}
+	for x = math.floor((position.X - reach) / AREA), math.floor((position.X + reach) / AREA) do
+		for z = math.floor((position.Z - reach) / AREA), math.floor((position.Z + reach) / AREA) do
+			table.insert(areas, x * 4096 + z)
+		end
+	end
+	for _, area in areas do
+		local list = fixedBlockers[area] or {}
+		fixedBlockers[area] = list
+		table.insert(list, blocker)
+	end
+end
+CollectionService:GetInstanceAddedSignal("NavBlocker"):Connect(addBlocker)
+CollectionService:GetInstanceRemovedSignal("NavBlocker"):Connect(function(blocker)
+	otherBlockers[blocker :: any] = nil
+end)
+for _, blocker in CollectionService:GetTagged("NavBlocker") do
+	addBlocker(blocker)
+end
+
+local function isOnBlocker(blocker: BasePart, point: Vector3): boolean
+	local offset = blocker.CFrame:PointToObjectSpace(point)
+	local half = blocker.Size / 2
+	return math.abs(offset.Y) < half.Y + 4 -- furniture on other floors doesn't count
+		and math.abs(offset.X) < half.X + 1
+		and math.abs(offset.Z) < half.Z + 1
 end
 
 -- True if a point is on, or almost touching, a piece of furniture. The path's
 -- Costs keep routes off furniture, but not the end point, so check that here.
 function ClickToMove.isOnFurniture(point: Vector3): boolean
-	for _, blocker in CollectionService:GetTagged("NavBlocker") do
-		if blocker:IsA("BasePart") then
-			local offset = blocker.CFrame:PointToObjectSpace(point)
-			local half = blocker.Size / 2
-			-- Furniture on other floors doesn't count.
-			local isNear = math.abs(offset.Y) < half.Y + 4
-			if isNear and math.abs(offset.X) < half.X + 1 and math.abs(offset.Z) < half.Z + 1 then
-				return true
-			end
+	for blocker in otherBlockers do
+		if isOnBlocker(blocker, point) then
+			return true
+		end
+	end
+	for _, blocker in fixedBlockers[getArea(point.X, point.Z)] or {} do
+		if isOnBlocker(blocker, point) then
+			return true
 		end
 	end
 	return false

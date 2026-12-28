@@ -58,8 +58,9 @@ function Surroundings.look(root: BasePart, feet: Vector3)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
 	local walls = Floors.getSolids()
-	for _, wall in CollectionService:GetTagged("CutawayWall") do
-		table.insert(walls, wall)
+	local houseWalls = Floors.getHouseWalls()
+	if houseWalls then
+		table.insert(walls, houseWalls)
 	end
 	params.FilterDescendantsInstances = walls
 	for _, model in CollectionService:GetTagged("Zombie") do

@@ -39,8 +39,8 @@ return {
 		Smoothing = 14, -- higher is snappier
 
 		-- The camera's focus point can't leave this area (X and Z).
-		BoundsMin = Vector2.new(-80, -45),
-		BoundsMax = Vector2.new(60, 60),
+		BoundsMin = Vector2.new(-130, -85),
+		BoundsMax = Vector2.new(180, 155),
 	},
 
 	Movement = {
@@ -95,6 +95,9 @@ return {
 		-- They come from the parts in Workspace.ZombieSpawns, but never from one
 		-- that is closer than this to a player.
 		MinSpawnDistance = 40,
+		-- And from one within this, if there is any, so they don't have to walk
+		-- through the whole city first.
+		MaxSpawnDistance = 110,
 		StopDistance = 4, -- studs from the character where a zombie stops
 		HitDamage = 10, -- health the character loses with each hit
 		HitInterval = 1.5, -- seconds between two hits of the same zombie
