@@ -53,8 +53,8 @@ return {
 		Smoothing = 14, -- higher is snappier
 
 		-- The camera's focus point can't leave this area (X and Z).
-		BoundsMin = Vector2.new(-130, -85),
-		BoundsMax = Vector2.new(180, 155),
+		BoundsMin = Vector2.new(-242, -132),
+		BoundsMax = Vector2.new(242, 134),
 	},
 
 	Movement = {
