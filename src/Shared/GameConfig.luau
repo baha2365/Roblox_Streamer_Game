@@ -54,7 +54,7 @@ return {
 
 		-- The camera's focus point can't leave this area (X and Z).
 		BoundsMin = Vector2.new(-242, -132),
-		BoundsMax = Vector2.new(242, 134),
+		BoundsMax = Vector2.new(242, 190), -- the railway is at Z = 160
 	},
 
 	Movement = {

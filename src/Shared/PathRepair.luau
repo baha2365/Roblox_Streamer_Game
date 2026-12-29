@@ -19,7 +19,7 @@ local PathRepair = {}
 
 local function getSolids(): { Instance }
 	local solids = {}
-	for _, name in { "Buildings", "City", "TestMap" } do
+	for _, name in { "Buildings", "City", "TestMap", "Railway" } do
 		local solid = workspace:FindFirstChild(name)
 		if solid then
 			table.insert(solids, solid)

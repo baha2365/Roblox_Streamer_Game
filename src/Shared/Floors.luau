@@ -2,7 +2,9 @@
 -- Which floor of which building something is on. The server uses it to decide
 -- who can be shot, and the client to decide what is visible, so both agree.
 -- Buildings are models tagged "FloorBuilding", made by
--- ServerStorage.BuildingBuilder. Everything outside them counts as floor 1.
+-- ServerStorage.BuildingBuilder. Everything outside them counts as floor 1. The
+-- wagons of the train (ServerStorage.TrainBuilder) are buildings with one floor
+-- that is higher than the ground.
 local CollectionService = game:GetService("CollectionService")
 
 local TAG = "FloorBuilding"
@@ -17,8 +19,9 @@ export type Place = {
 	high: number,
 }
 
--- Buildings never move, so what is known about them is kept.
-type Shape = { building: Model, count: number, height: number, half: Vector2, pivot: CFrame }
+-- Buildings never move, so what is known about them is kept. entry is how far
+-- below floor 1 the way in may begin.
+type Shape = { building: Model, count: number, height: number, half: Vector2, pivot: CFrame, entry: number }
 local shapes: { [Model]: Shape }? = nil
 local solids: { Instance }? = nil
 local solidsAt = 0
@@ -44,6 +47,7 @@ local function getShapes(): { [Model]: Shape }
 					height = building:GetAttribute("FloorHeight"),
 					half = building:GetAttribute("HalfSize"),
 					pivot = building:GetPivot(),
+					entry = building:GetAttribute("EntryDrop") or STEP,
 				}
 			end
 		end
@@ -138,7 +142,7 @@ function Floors.changesFloor(from: Place, points: { Vector3 }): boolean
 		if shape then
 			local height = shape.height
 			local y = point.Y - shape.pivot.Y
-			if y < (from.low - 1) * height - STEP or y > (from.high - 1) * height + STEP then
+			if y < (from.low - 1) * height - (if from.low == 1 then shape.entry else STEP) or y > (from.high - 1) * height + STEP then
 				return true
 			end
 		else
@@ -149,6 +153,27 @@ function Floors.changesFloor(from: Place, points: { Vector3 }): boolean
 		end
 	end
 	return false
+end
+
+-- True for a wagon of the train.
+function Floors.isWagon(building: Model?): boolean
+	return building ~= nil and building:GetAttribute("Wagon") == true
+end
+
+-- Where somebody outside gets on after a click on a part of the train: the place
+-- in the middle of that wagon that is nearest to the click. Nil for everything
+-- else, and for the floors and steps, which can be walked to as they are.
+function Floors.getBoarding(feet: Vector3, clicked: Instance, point: Vector3): Vector3?
+	local wagon = Floors.getBuildingOf(clicked)
+	if not wagon or not Floors.isWagon(wagon) or Floors.isWagon(Floors.locate(feet).building) then
+		return nil
+	elseif clicked.Name == "Ramp" or (clicked.Parent and clicked.Parent.Name == "Slab") then
+		return nil
+	end
+	local from = wagon:GetAttribute("AisleFrom") :: Vector3
+	local to = wagon:GetAttribute("AisleTo") :: Vector3
+	local x = wagon:GetPivot():PointToObjectSpace(point).X
+	return wagon:GetPivot() * from:Lerp(to, math.clamp((x - from.X) / (to.X - from.X), 0, 1))
 end
 
 -- True for the steps between two floors.

@@ -507,8 +507,10 @@ local function onPointer(screenPosition: Vector2 | Vector3)
 		return
 	end
 	local feet = ClickToMove.getFeet()
-	local reachable, destination = ClickToMove.walkTo(hit.Position + hit.Normal * 0.2)
-	ClickToMove.showMarker(destination, reachable)
+	-- A click on the train from outside means: get on.
+	local boarding = feet and Floors.getBoarding(feet, hit.Instance, hit.Position)
+	local reachable, destination = ClickToMove.walkTo(boarding or hit.Position + hit.Normal * 0.2)
+	ClickToMove.showMarker(if boarding then hit.Position else destination, reachable)
 	if not reachable and feet and isBelow(feet, hit.Position) then
 		Toast.show(STAIRS_HINT)
 	end

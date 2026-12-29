@@ -2,7 +2,8 @@
 -- Shows only the floor this player's character is on, together with the stairs
 -- that lead up and down from it. Every other floor is invisible, and so are the
 -- zombies, dogs and players there. From outside, the whole building is visible,
--- unless it stands in front of the character.
+-- unless it stands in front of the character. The wagons of the train open
+-- together: on board, the inside of the whole train is visible.
 --
 -- Only this player's view changes: hidden floors stay solid, so everybody can
 -- be on a floor of their own.
@@ -72,7 +73,8 @@ local function isInTheWay(building: Model): boolean
 	local from = pivot:PointToObjectSpace(camera.CFrame.Position)
 	local to = pivot:PointToObjectSpace(camera.Focus.Position)
 	local half = building:GetAttribute("HalfSize") :: Vector2
-	local top = (building:GetAttribute("Floors") :: number) * (building:GetAttribute("FloorHeight") :: number) + 6
+	local top = building:GetAttribute("Height") :: number?
+		or (building:GetAttribute("Floors") :: number) * (building:GetAttribute("FloorHeight") :: number) + 6
 	local low, high = Vector3.new(-half.X, -1, -half.Y), Vector3.new(half.X, top, half.Y)
 	if to:Max(low):Min(high) == to then
 		return false -- the player looks at the building itself
@@ -123,6 +125,8 @@ function FloorView.update()
 		local floor = WHOLE
 		if here and here.building == building then
 			floor = here.floor
+		elseif here and Floors.isWagon(building) and Floors.isWagon(here.building) then
+			floor = 1
 		elseif isInTheWay(building) then
 			floor = 1
 		end

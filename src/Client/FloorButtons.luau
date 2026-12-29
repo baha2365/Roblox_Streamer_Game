@@ -188,6 +188,9 @@ end
 
 local function updateList(place: Floors.Place?)
 	local building = place and place.building
+	if building and building:GetAttribute("Floors") == 1 then
+		building = nil -- a wagon of the train: nothing to choose
+	end
 	if building ~= listedBuilding then
 		listedBuilding = building
 		listedFloor = 0
