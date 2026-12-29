@@ -11,12 +11,26 @@ export type Weapon = {
 	Melee: boolean?,
 	AimRange: number?,
 }
+export type ZombieType = {
+	Share: number?,
+	Speed: number,
+	MaxHealth: number,
+	HitDamage: number,
+	HitInterval: number,
+	MoveAnimation: string,
+	MoveAnimationSpeed: number,
+	IdleAnimation: string,
+}
 export type Item = {
 	Label: string,
 	Motion: string,
 	UseTime: number,
-	Fills: string,
-	Amount: number,
+	Fills: string?,
+	Amount: number?,
+	Health: number?,
+	Energy: number?,
+	HealthGrowth: number?,
+	GrowthTime: number?,
 }
 
 return {
@@ -87,8 +101,6 @@ return {
 	},
 
 	Zombies = {
-		WalkSpeed = 7, -- studs per second; the character walks at 14
-		MaxHealth = 50, -- each gun's Damage below is taken from this
 		MaxAlive = 4, -- no new zombie comes while this many are around
 		FirstSpawnDelay = 5, -- seconds before the first zombie
 		SpawnInterval = 6, -- seconds between zombies
@@ -99,9 +111,38 @@ return {
 		-- through the whole city first.
 		MaxSpawnDistance = 110,
 		StopDistance = 4, -- studs from the character where a zombie stops
-		HitDamage = 10, -- health the character loses with each hit
-		HitInterval = 1.5, -- seconds between two hits of the same zombie
-		WalkAnimationSpeed = 0.55, -- how fast the legs move; change it with WalkSpeed
+
+		-- One entry per kind of zombie, under the name of its model in
+		-- ServerStorage.Zombies.
+		--   Share: the part of all zombies that are this kind: 0.3 is 1 of 4 on the
+		--     map, and 3 of 10 new ones. The kind without a Share fills the rest
+		--   Speed: studs per second; the character walks at 14
+		--   MaxHealth: each weapon's Damage below is taken from this
+		--   HitDamage: health the character loses with each hit
+		--   HitInterval: seconds between two hits of the same zombie
+		--   MoveAnimation, IdleAnimation: names in Animations below
+		--   MoveAnimationSpeed: how fast the legs move; change it with Speed
+		Types = {
+			Zombie = {
+				Speed = 7,
+				MaxHealth = 50,
+				HitDamage = 10,
+				HitInterval = 1.5,
+				MoveAnimation = "ZombieWalk",
+				MoveAnimationSpeed = 0.55,
+				IdleAnimation = "ZombieIdle",
+			},
+			Aggressive = {
+				Share = 0.3,
+				Speed = 24, -- runs twice as fast as the character
+				MaxHealth = 100,
+				HitDamage = 10,
+				HitInterval = 1.5,
+				MoveAnimation = "AggressiveRun",
+				MoveAnimationSpeed = 1.1,
+				IdleAnimation = "AggressiveIdle",
+			},
+		} :: { [string]: ZombieType },
 	},
 
 	-- The dog of every player. It walks where its owner walked, so it uses doors
@@ -173,9 +214,10 @@ return {
 	-- A character that stands still backs away from zombies that come too close,
 	-- and walks back to its place when they are dead.
 	BackAway = {
-		Speed = 5, -- studs per second; keep it below the WalkSpeed of Zombies
+		Speed = 5, -- studs per second; keep it below the Speed of every zombie
 		StartDistance = 12, -- a zombie this close makes the character back away
 		GetUpDistance = 20, -- and this close, get up from furniture, which takes a moment
+		GetUpTime = 1.3, -- or this many seconds before a fast zombie arrives, up to 40 studs
 		SafeDistance = 15, -- and no zombie closer than this lets it stop
 		ReturnDelay = 0.5, -- seconds without zombies before it walks back
 	},
@@ -184,20 +226,26 @@ return {
 		AimTime = 0.4, -- seconds to turn to a new zombie before the first shot
 	},
 
-	-- The food and drinks every character starts with, in the order of the 4, 5
-	-- keys.
-	StartingItems = { "CannedFood", "WaterBottle" },
+	-- The food, drinks and medicines every character starts with, in the order of
+	-- the 4, 5, 7, 8, 9 keys (6 is the knife).
+	StartingItems = { "CannedFood", "WaterBottle", "Gauze", "Ethanol", "Vitamins" },
 
 	-- Above this much hunger or thirst the character refuses to eat or drink.
 	FullEnough = 99,
 
 	-- One entry per item, under the name of its Tool in ServerStorage.Items.
 	--   Label: the name on the button
-	--   Motion: how the character uses it, Eat or Drink (see Client.EatDrink)
+	--   Motion: how the character uses it: Eat or Drink (see Client.EatDrink), Wrap,
+	--     Pour or Pills (see Client.MedicineMotions)
 	--   UseTime: seconds it takes
 	--   Fills: what it is good for, Hunger or Thirst
 	--   Amount: how much of that a full one gives. The character takes only what
 	--     it needs, the rest stays inside, and an empty one is gone
+	-- Medicines have some of these instead. They are gone after one use:
+	--   Health: how much health it adds, up to full health
+	--   Energy: how much energy it adds, up to 100
+	--   HealthGrowth, GrowthTime: health grows by itself this many times as fast
+	--     (see Needs.HealthGrowTime) for this many seconds
 	Items = {
 		CannedFood = {
 			Label = "Canned food",
@@ -212,6 +260,26 @@ return {
 			UseTime = 5,
 			Fills = "Thirst",
 			Amount = 50,
+		},
+		Gauze = {
+			Label = "Gauze",
+			Motion = "Wrap",
+			UseTime = 5,
+			Health = 40,
+		},
+		Ethanol = {
+			Label = "Ethanol",
+			Motion = "Pour",
+			UseTime = 4,
+			Health = 30,
+		},
+		Vitamins = {
+			Label = "Vitamins",
+			Motion = "Pills",
+			UseTime = 5,
+			Energy = 100,
+			HealthGrowth = 2,
+			GrowthTime = 2 * 60,
 		},
 	} :: { [string]: Item },
 
@@ -229,5 +297,7 @@ return {
 		ZombieWalk = "rbxassetid://616168032", -- made by Roblox
 		ZombieIdle = "rbxassetid://616158929", -- made by Roblox
 		ZombieHit = "rbxassetid://522635514", -- made by Roblox
+		AggressiveRun = "rbxassetid://1083216690", -- made by Roblox
+		AggressiveIdle = "rbxassetid://1083195517", -- made by Roblox
 	},
 }

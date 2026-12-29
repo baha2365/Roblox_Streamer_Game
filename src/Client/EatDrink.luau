@@ -1,5 +1,6 @@
 --!strict
--- Moves the arms and head of characters that eat or drink. Whoever has an item
+-- Moves the arms and head of characters that eat, drink or use a medicine (those
+-- movements are in Client.MedicineMotions). Whoever has an item
 -- of GameConfig.Items in the hand is using it, so that is all this looks at. The
 -- hands follow points in front of the body (inverse kinematics) and find the
 -- mouth of any avatar; the legs keep walking. Runs on every client, for all
@@ -10,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local GameConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig"))
+local MedicineMotions = require(script.Parent.MedicineMotions)
 
 -- The times below are for a motion of this many seconds. Another UseTime makes
 -- all of it faster or slower.
@@ -55,6 +57,10 @@ type Use = {
 	cap: Weld?,
 	capRest: CFrame,
 	capInHand: CFrame?,
+	body: CFrame,
+	props: { [string]: BasePart },
+	restore: { [string]: () -> () },
+	[any]: any,
 }
 local uses: { [Model]: Use } = {}
 
@@ -125,6 +131,9 @@ local function begin(character: Model, humanoid: Humanoid, tool: Tool)
 		cap = cap,
 		capRest = if cap then cap.C0 else CFrame.identity,
 		capInHand = nil,
+		body = chest.CFrame,
+		props = {},
+		restore = {},
 	}
 end
 
@@ -153,6 +162,7 @@ local function finish(character: Model)
 	uses[character] = nil
 	setCap(use, nil)
 	setBite(use, false)
+	MedicineMotions.finish(use :: any)
 	for _, instance in { use.right, use.left, use.rightTarget, use.leftTarget } :: { Instance } do
 		instance:Destroy()
 	end
@@ -237,7 +247,13 @@ local function drink(use: Use, time: number, mouth: Vector3): ...any
 	return right, left, -8 * (1 - up) + 22 * up + 2 * gulp
 end
 
-local motions: { [string]: (Use, number, Vector3) -> ...any } = { Eat = eat, Drink = drink }
+local motions: { [string]: (Use, number, Vector3) -> ...any } = {
+	Eat = eat,
+	Drink = drink,
+	Wrap = MedicineMotions.Wrap :: any,
+	Pour = MedicineMotions.Pour :: any,
+	Pills = MedicineMotions.Pills :: any,
+}
 
 local function pose(use: Use)
 	local time = (os.clock() - use.start) / use.duration * MOTION_TIME
@@ -245,6 +261,7 @@ local function pose(use: Use)
 
 	-- The arms work in front of the body, however the animation turns the chest.
 	local body = CFrame.new(use.chest.Position) * use.root.CFrame.Rotation
+	use.body = body
 	local size = use.head.Size
 	local mouth = body:PointToObjectSpace(use.head.CFrame * Vector3.new(0, -0.22 * size.Y, -0.52 * size.Z))
 

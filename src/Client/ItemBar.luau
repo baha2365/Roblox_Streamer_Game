@@ -1,22 +1,23 @@
 --!strict
--- The food and drinks above the guns. Press 4 or 5, or the button, and the
--- character uses the item right away; its button is green meanwhile. The number
--- is how much hunger or thirst it can still fill. Items the character doesn't
--- have are not shown.
+-- The food, drinks and medicines above the guns. Press 4, 5, 7, 8 or 9, or the
+-- button, and the character uses the item right away; its button is green
+-- meanwhile. The number is how much hunger, thirst or health it can still fill.
+-- Items the character doesn't have are not shown.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local GameConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig"))
+local ItemNeeds = require(ReplicatedStorage.Shared.ItemNeeds)
 local Toast = require(script.Parent.Toast)
 
 local USED_COLOR = Color3.fromRGB(62, 142, 92)
 local COLOR = Color3.fromRGB(44, 46, 54)
 
-local FULL_MESSAGES: { [string]: string } = {
-	Hunger = "I'm not hungry",
-	Thirst = "I'm not thirsty",
-}
+-- Pixels kept free on each side: the bars are on the left, except on phones.
+local SIDE_SPACE, SMALL_SIDE_SPACE = 240, 20
+local SMALL_SCREEN = 500 -- pixels high, as in Client.NeedsBars
+local MIN_WIDTH, MIN_TEXT = 76, 12
 
 local player = Players.LocalPlayer
 
@@ -39,9 +40,9 @@ function ItemBar.start()
 			Toast.show("Get up first")
 			return
 		end
-		local need = GameConfig.Items[name].Fills
-		if (character:GetAttribute(need) or 0) :: number > GameConfig.FullEnough then
-			Toast.show(FULL_MESSAGES[need])
+		local reason = ItemNeeds.whyNot(character, GameConfig.Items[name])
+		if reason then
+			Toast.show(reason)
 			return
 		end
 		consume:FireServer(name)
@@ -73,12 +74,33 @@ function ItemBar.start()
 		local hasKeys = UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse
 		for name, slot in slots do
 			local item = GameConfig.Items[name]
-			local label = `{item.Label}  +{math.round(left[name] or item.Amount)}%`
+			local label = item.Label
+			if item.Amount then
+				label ..= ` +{math.round(left[name] or item.Amount)}%`
+			elseif item.Health then
+				label ..= ` +{item.Health}`
+			end
 			slot.Text = if hasKeys and keys[name] then `{keys[name]}  {label}` else label
 		end
 	end
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(updateTexts)
 	updateTexts()
+
+	-- Narrower buttons when they don't all fit.
+	local gap = (bar:FindFirstChildOfClass("UIListLayout") :: UIListLayout).Padding.Offset
+	local function updateWidths()
+		local size = (gui :: ScreenGui).AbsoluteSize
+		local side = if size.Y < SMALL_SCREEN then SMALL_SIDE_SPACE else SIDE_SPACE
+		local count = #GameConfig.StartingItems
+		local full = template.Size.X.Offset
+		local width = math.clamp(math.floor((size.X - 2 * side - gap * (count - 1)) / count), MIN_WIDTH, full)
+		for _, slot in slots do
+			slot.Size = UDim2.new(0, width, template.Size.Y.Scale, template.Size.Y.Offset)
+			slot.TextSize = math.clamp(math.floor(template.TextSize * width / (full - 10)), MIN_TEXT, template.TextSize)
+		end
+	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateWidths)
+	updateWidths()
 
 	local function onCharacter(character: Model)
 		local backpack = player:WaitForChild("Backpack")

@@ -1,15 +1,16 @@
 --!strict
--- Gives every character its food and drinks, and lets it use them. The client
+-- Gives every character its food, drinks and medicines, and lets it use them. The client
 -- asks with the Consume event; the character then takes the item in the hand for
 -- UseTime seconds and goes back to its gun. Picking a gun, using furniture or
--- dying stops it, and then nothing is eaten. The movement is in Client.EatDrink,
--- the numbers of each item are in GameConfig.Items. What is still inside an item
--- is in its "Left" attribute.
+-- dying stops it, and then nothing is used up. The movement is in Client.EatDrink,
+-- the numbers of each item are in GameConfig.Items. What is still inside food or a
+-- drink is in its "Left" attribute; a medicine is gone after one use.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
+local ItemNeeds = require(ReplicatedStorage.Shared.ItemNeeds)
 local Consume = ReplicatedStorage.Remotes.Consume
 local templates = ServerStorage.Items
 
@@ -21,12 +22,31 @@ local busy: { [Player]: boolean } = {}
 -- Moves as much as the character needs out of the item. Returns whether the item
 -- is empty now.
 local function take(character: Model, tool: Tool, item: GameConfig.Item): boolean
+	if not item.Fills then
+		return true
+	end
 	local value = character:GetAttribute(item.Fills) :: number
 	local left = tool:GetAttribute("Left") :: number
 	local amount = math.min(FULL - value, left)
 	character:SetAttribute(item.Fills, value + amount)
 	tool:SetAttribute("Left", left - amount)
 	return left - amount < MINIMUM
+end
+
+-- What a medicine does. NeedsService makes the health grow faster until
+-- HealthGrowthUntil, which is a time of workspace:GetServerTimeNow().
+local function heal(character: Model, humanoid: Humanoid, item: GameConfig.Item)
+	if item.Health then
+		humanoid.Health = math.min(humanoid.Health + item.Health, humanoid.MaxHealth)
+	end
+	if item.Energy then
+		local energy = character:GetAttribute("Energy") :: number
+		character:SetAttribute("Energy", math.min(energy + item.Energy, FULL))
+	end
+	if item.HealthGrowth and item.GrowthTime then
+		character:SetAttribute("HealthGrowth", item.HealthGrowth)
+		character:SetAttribute("HealthGrowthUntil", workspace:GetServerTimeNow() + item.GrowthTime)
+	end
 end
 
 -- An item that needs both hands has a LeftHandWeld for the part in the left one.
@@ -54,7 +74,7 @@ local function consume(player: Player, name: string)
 		or character:GetAttribute("Action") -- on furniture
 		or not tool
 		or not tool:IsA("Tool")
-		or (character:GetAttribute(item.Fills) :: number) > GameConfig.FullEnough -- needs nothing
+		or ItemNeeds.whyNot(character, item) -- needs nothing
 	then
 		return
 	end
@@ -70,6 +90,7 @@ local function consume(player: Player, name: string)
 		end
 	end
 
+	heal(character, humanoid, item)
 	local empty = take(character, tool, item)
 	if before and before.Parent == backpack then
 		humanoid:EquipTool(before)

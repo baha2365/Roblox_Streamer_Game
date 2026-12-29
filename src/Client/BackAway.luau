@@ -129,14 +129,27 @@ local function goBack(target: Vector3)
 	end
 end
 
+-- True if a zombie is about to reach the character. A runner needs less time for
+-- the same distance, so it counts from farther away.
+local function isComing(): boolean
+	for _, zombie in Surroundings.getZombies() do
+		local model = zombie.root.Parent
+		local humanoid = model and model:FindFirstChildOfClass("Humanoid")
+		local speed = if humanoid then humanoid.WalkSpeed else 0
+		if zombie.isOpen and zombie.distance < math.max(Config.GetUpDistance, speed * Config.GetUpTime) then
+			return true
+		end
+	end
+	return false
+end
+
 -- On furniture: gets up when a zombie comes too close.
 local function watch(root: BasePart, feet: Vector3)
 	if gettingUp or not ClickToMove.isEnabled() then
 		return
 	end
 	Surroundings.look(root, feet)
-	local nearest = Surroundings.getNearest()
-	if nearest and nearest.distance < Config.GetUpDistance then
+	if isComing() then
 		gettingUp = true
 		task.spawn(function()
 			pcall(UseItems.getUp)

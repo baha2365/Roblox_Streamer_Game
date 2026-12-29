@@ -1,6 +1,7 @@
 --!strict
 -- Brings zombies into the world and walks each one to the nearest character,
--- where it hits until the character dies.
+-- where it hits until the character dies. The kinds of zombies are in
+-- GameConfig.Zombies.Types: slow ones and runners.
 -- Living zombies carry the "Zombie" tag; ShootingService looks for that.
 local CollectionService = game:GetService("CollectionService")
 local PathfindingService = game:GetService("PathfindingService")
@@ -14,6 +15,7 @@ local PathRepair = require(ReplicatedStorage.Shared.PathRepair)
 local Config = GameConfig.Zombies
 local Movement = GameConfig.Movement
 
+local CHARACTER_SPEED = 14 -- studs per second
 local THINK_TIME = 0.1 -- seconds between decisions
 local REPATH_TIME = 1 -- the house can change, so paths are never kept long
 local REPATH_DISTANCE = 3 -- studs the character may move before a new path
@@ -27,13 +29,22 @@ local STUCK_TIME = 12 -- seconds without getting anywhere before it is replaced
 local BODY_TIME = 3 -- seconds a dead zombie stays
 local PUSH_SPEED = 22 -- studs per second, from the last shot
 
-local template = ServerStorage.Zombies.Zombie :: Model
+-- Only for zombies that are faster than the character.
+local RUNNER_THINK_TIME = 0.03 -- at that speed a longer step misses corners
+local PASS_DISTANCE = 3 -- studs beside a corner that still count as past it
+local BRAKE_DISTANCE = 2.5 -- studs before the character where it slows down
+local FOLLOW_DISTANCE = 2.5 -- it goes on hitting a character that is this much out of reach
+local OVERTAKE_DISTANCE = 7 -- studs before a slower zombie where it steps aside
+
+local templates = ServerStorage.Zombies
 local spawns = workspace:WaitForChild("ZombieSpawns")
 local folder = Instance.new("Folder")
 folder.Name = "Zombies"
 folder.Parent = workspace
 
 local alive = 0
+local aliveOf: { [string]: number } = {} -- the same for each kind
+local owed: { [string]: number } = {} -- grows by the Share with each new zombie; at 1 that kind is due
 
 local function createPath(radius: number): Path
 	return PathfindingService:CreatePath({
@@ -100,6 +111,22 @@ local function isBlocked(zombie: Model, root: BasePart, target: BasePart, distan
 	return false
 end
 
+-- The direction a runner takes to get past the slower zombies in front of it.
+local function steerPast(zombie: Model, root: BasePart, direction: Vector3): Vector3
+	for _, other in CollectionService:GetTagged("Zombie") do
+		local otherRoot = other ~= zombie and other:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if otherRoot then
+			local offset = flat(otherRoot.Position - root.Position)
+			if offset.Magnitude < OVERTAKE_DISTANCE and offset:Dot(direction) > 0.7 * offset.Magnitude then
+				local right = direction:Cross(Vector3.yAxis)
+				local side = if offset:Dot(right) > 0 then -1 else 1
+				return (direction + right * side * 0.8).Unit
+			end
+		end
+	end
+	return direction
+end
+
 local function computePath(path: Path, from: Vector3, to: Vector3): { Vector3 }?
 	local ok = pcall(function()
 		path:ComputeAsync(from, to)
@@ -119,7 +146,8 @@ local function getFeet(humanoid: Humanoid, root: BasePart): Vector3
 end
 
 -- Walks one zombie until it dies.
-local function run(zombie: Model, humanoid: Humanoid, root: BasePart)
+local function run(zombie: Model, humanoid: Humanoid, root: BasePart, kind: GameConfig.ZombieType)
+	local isRunner = kind.Speed > CHARACTER_SPEED
 	local animator = humanoid:FindFirstChildOfClass("Animator") or Instance.new("Animator", humanoid)
 	local function load(id: string): AnimationTrack
 		local animation = Instance.new("Animation")
@@ -129,8 +157,9 @@ local function run(zombie: Model, humanoid: Humanoid, root: BasePart)
 		track.Priority = Enum.AnimationPriority.Movement
 		return track
 	end
-	local walkTrack = load(GameConfig.Animations.ZombieWalk)
-	local idleTrack = load(GameConfig.Animations.ZombieIdle)
+	local animations = GameConfig.Animations :: { [string]: string }
+	local walkTrack = load(animations[kind.MoveAnimation])
+	local idleTrack = load(animations[kind.IdleAnimation])
 	idleTrack.Priority = Enum.AnimationPriority.Idle
 	idleTrack:Play()
 	local hitTrack = load(GameConfig.Animations.ZombieHit)
@@ -208,7 +237,10 @@ local function run(zombie: Model, humanoid: Humanoid, root: BasePart)
 		humanoid:Move(direction)
 		if direction.Magnitude > 0.1 then
 			if not walkTrack.IsPlaying then
-				walkTrack:Play(0.2, 1, Config.WalkAnimationSpeed)
+				walkTrack:Play(0.2, 1, kind.MoveAnimationSpeed)
+			end
+			if isRunner then
+				walkTrack:AdjustSpeed(kind.MoveAnimationSpeed * math.max(direction.Magnitude, 0.4))
 			end
 		elseif walkTrack.IsPlaying then
 			walkTrack:Stop(0.2)
@@ -226,8 +258,17 @@ local function run(zombie: Model, humanoid: Humanoid, root: BasePart)
 			and zombie.Parent
 			and (target.Position - root.Position).Magnitude < reach + 1.5
 		then
-			victim:TakeDamage(Config.HitDamage)
+			victim:TakeDamage(kind.HitDamage)
 		end
+	end
+
+	-- True if a runner is already past a corner that it didn't quite touch.
+	local function isPast(corners: { Vector3 }, i: number): boolean
+		if not isRunner or i < 2 then
+			return false
+		end
+		local rest = flat(corners[i] - root.Position)
+		return rest.Magnitude < PASS_DISTANCE and rest:Dot(flat(corners[i] - corners[i - 1])) <= 0
 	end
 
 	while humanoid.Health > 0 and zombie.Parent do
@@ -249,7 +290,7 @@ local function run(zombie: Model, humanoid: Humanoid, root: BasePart)
 			elseif nextHit == math.huge then
 				nextHit = now + 0.3
 			elseif now >= nextHit then
-				nextHit = now + Config.HitInterval
+				nextHit = now + kind.HitInterval
 				task.spawn(hit, target, reach)
 			end
 		elseif isClear and isBlocked(zombie, root, target, distance) then
@@ -267,13 +308,22 @@ local function run(zombie: Model, humanoid: Humanoid, root: BasePart)
 				progressTime = now
 			end
 			if distance < SURROUND_DISTANCE and sideTries < 2 then
-				move((offset.Unit:Cross(Vector3.yAxis) * side + offset.Unit * 0.2).Unit)
+				local around = (offset.Unit:Cross(Vector3.yAxis) * side + offset.Unit * 0.2).Unit
+				move(if isRunner then around * 0.4 else around)
 			else
 				move(offset.Unit * 0.001)
 				progressTime = now
 			end
 		else
-			nextHit = math.huge
+			if isRunner and isClear and distance < reach + FOLLOW_DISTANCE then
+				-- The character walks away, but not fast enough.
+				if now >= nextHit then
+					nextHit = now + kind.HitInterval
+					task.spawn(hit, target, reach)
+				end
+			else
+				nextHit = math.huge
+			end
 			sideTries = 0
 			local position = target.Position
 			local moved = (position - goal).Magnitude > REPATH_DISTANCE
@@ -285,11 +335,21 @@ local function run(zombie: Model, humanoid: Humanoid, root: BasePart)
 			local direction = Vector3.zero
 			while points and index <= #points do
 				local step = flat(points[index] - root.Position)
-				if step.Magnitude > Movement.CornerDistance then
+				if step.Magnitude > Movement.CornerDistance and not isPast(points, index) then
 					direction = step.Unit
 					break
 				end
 				index += 1
+			end
+			if isRunner and not points and isClear and distance < CROWD_DISTANCE then
+				direction = offset.Unit -- straight after the character until there is a path
+			end
+			if isRunner and direction.Magnitude > 0.1 then
+				if distance > CROWD_DISTANCE then
+					direction = steerPast(zombie, root, direction)
+				elseif isClear then
+					direction *= math.clamp((distance - Config.StopDistance + 0.5) / BRAKE_DISTANCE, 0.2, 1)
+				end
 			end
 			move(direction)
 
@@ -301,7 +361,7 @@ local function run(zombie: Model, humanoid: Humanoid, root: BasePart)
 				break
 			end
 		end
-		task.wait(THINK_TIME)
+		task.wait(if isRunner then RUNNER_THINK_TIME else THINK_TIME)
 	end
 
 	widePath:Destroy()
@@ -355,17 +415,43 @@ local function pickSpawn(): BasePart?
 	return if #good > 0 then good[math.random(#good)] else nearestFar or farthest
 end
 
+-- A kind that has less than its share of the zombies on the map, or of the ones
+-- that came lately, or else the regular one. Only counting the map isn't enough:
+-- a player who kills quickly never has 4 zombies around, so 1 of 4 never came.
+local function pickKind(): string
+	local rest = "Zombie"
+	local picked = nil :: string?
+	for name, kind in Config.Types do
+		local share = kind.Share
+		if not share then
+			rest = name
+			continue
+		end
+		local count = aliveOf[name] or 0
+		local most = math.max(1, math.floor(Config.MaxAlive * share + 0.001))
+		owed[name] = math.min((owed[name] or 0) + share, 1 + share)
+		local isDue = owed[name] > 0.999 and count < most
+		if not picked and (isDue or count < math.floor((alive + 1) * share + 0.001)) then
+			picked = name
+			owed[name] = math.max(owed[name] - 1, 0)
+		end
+	end
+	return picked or rest
+end
+
 local function spawnZombie()
 	local place = pickSpawn()
 	if not place then
 		return
 	end
-	local zombie = template:Clone()
+	local name = pickKind()
+	local kind = Config.Types[name]
+	local zombie = templates[name]:Clone() :: Model
 	local humanoid = zombie:FindFirstChildOfClass("Humanoid") :: Humanoid
 	local root = zombie:FindFirstChild("HumanoidRootPart") :: BasePart
-	humanoid.MaxHealth = Config.MaxHealth
-	humanoid.Health = Config.MaxHealth
-	humanoid.WalkSpeed = Config.WalkSpeed
+	humanoid.MaxHealth = kind.MaxHealth
+	humanoid.Health = kind.MaxHealth
+	humanoid.WalkSpeed = kind.Speed
 	for _, state in { Enum.HumanoidStateType.Climbing, Enum.HumanoidStateType.Jumping } do
 		humanoid:SetStateEnabled(state, false) -- or they climb over each other
 	end
@@ -378,8 +464,10 @@ local function spawnZombie()
 	zombie:PivotTo(goal * root.CFrame:ToObjectSpace(zombie:GetPivot()))
 
 	alive += 1
+	aliveOf[name] = (aliveOf[name] or 0) + 1
 	zombie.Destroying:Once(function()
 		alive -= 1
+		aliveOf[name] -= 1
 	end)
 	humanoid.Died:Once(function()
 		onDied(zombie, root)
@@ -387,7 +475,7 @@ local function spawnZombie()
 	zombie:AddTag("Zombie")
 	zombie.Parent = folder
 	root:SetNetworkOwner(nil) -- the server walks it, whoever is near
-	task.spawn(run, zombie, humanoid, root)
+	task.spawn(run, zombie, humanoid, root, kind)
 end
 
 local playingSince: number? = nil

@@ -1,5 +1,6 @@
 --!strict
--- Shows this player's health, flashes red when a zombie hits, and brings the
+-- Shows this player's health and how long vitamins still make it grow faster,
+-- flashes red when a zombie hits, and brings the
 -- camera back to the character after a restart.
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
@@ -32,10 +33,22 @@ function HealthBar.start()
 		local humanoid = character:WaitForChild("Humanoid") :: Humanoid
 		local last = humanoid.Health
 
+		local function updateText()
+			local text = `Health {math.ceil(humanoid.Health)} / {math.ceil(humanoid.MaxHealth)}`
+			local finish = (character:GetAttribute("HealthGrowthUntil") or 0) :: number
+			local left = math.ceil(finish - workspace:GetServerTimeNow())
+			if left > 0 then
+				local growth = character:GetAttribute("HealthGrowth")
+				text ..= string.format("   x%s  %d:%02d", tostring(growth), left // 60, left % 60)
+			end
+			label.Text = text
+			return left > 0
+		end
+
 		local function update()
 			local health = humanoid.Health
 			local share = math.clamp(health / math.max(humanoid.MaxHealth, 1), 0, 1)
-			label.Text = `Health {math.ceil(health)} / {math.ceil(humanoid.MaxHealth)}`
+			updateText()
 			fill.Visible = share > 0
 			TweenService:Create(fill, EASE, {
 				Size = UDim2.fromScale(share, 1),
@@ -57,6 +70,17 @@ function HealthBar.start()
 		end
 		humanoid.HealthChanged:Connect(update)
 		humanoid:GetPropertyChangedSignal("MaxHealth"):Connect(update)
+		local counting = false
+		character:GetAttributeChangedSignal("HealthGrowthUntil"):Connect(function()
+			if counting then
+				return
+			end
+			counting = true
+			while player.Character == character and updateText() do
+				task.wait(0.25)
+			end
+			counting = false
+		end)
 		humanoid.Died:Once(function()
 			local need = character:GetAttribute("DiedOf")
 			Toast.show(if need then `You died of {need}!` else "The zombies got you!")

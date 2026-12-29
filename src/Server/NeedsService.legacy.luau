@@ -3,7 +3,8 @@
 -- and walking speed. They
 -- are the attributes Hunger, Thirst and Energy of the character, from 100 to 0.
 -- Food and drinks raise them in ItemService, Client.NeedsBars shows them, and the
--- times are in GameConfig.Needs. A new character starts with all of them full.
+-- times are in GameConfig.Needs. Vitamins make health grow faster for a while
+-- (HealthGrowth and HealthGrowthUntil, set in ItemService). A new character starts with all of them full.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterPlayer = game:GetService("StarterPlayer")
@@ -33,6 +34,15 @@ local function change(character: Model, need: string, amount: number): number
 	local value = math.clamp((character:GetAttribute(need) :: number) + amount, 0, FULL)
 	character:SetAttribute(need, value)
 	return value
+end
+
+-- How many times as fast as usual the health grows now.
+local function getHealthGrowth(character: Model): number
+	local finish = (character:GetAttribute("HealthGrowthUntil") or 0) :: number
+	if workspace:GetServerTimeNow() >= finish then
+		return 1
+	end
+	return (character:GetAttribute("HealthGrowth") or 1) :: number
 end
 
 local function step(character: Model, humanoid: Humanoid, time: number)
@@ -69,7 +79,8 @@ local function step(character: Model, humanoid: Humanoid, time: number)
 		end
 		humanoid.Health = math.max(health, 0)
 	elseif math.min(hunger, thirst, energy) > Config.HealthGrowMinimum then
-		local health = humanoid.Health + humanoid.MaxHealth * time / Config.HealthGrowTime
+		local growth = humanoid.MaxHealth * time / Config.HealthGrowTime * getHealthGrowth(character)
+		local health = humanoid.Health + growth
 		humanoid.Health = math.min(health, humanoid.MaxHealth)
 	end
 end
