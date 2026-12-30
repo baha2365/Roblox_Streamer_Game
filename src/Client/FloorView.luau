@@ -66,18 +66,19 @@ local function showFloor(building: Model, floor: number)
 	end
 end
 
--- True if the building stands between the camera and what it looks at.
-local function isInTheWay(building: Model): boolean
-	local camera = workspace.CurrentCamera
+-- Where a line enters and leaves a building, as shares of the line, or nil if it
+-- doesn't touch it or begins inside. Margin is added to the walls and the roof.
+function FloorView.getCrossing(building: Model, start: Vector3, finish: Vector3, margin: number): (number?, number?)
 	local pivot = building:GetPivot()
-	local from = pivot:PointToObjectSpace(camera.CFrame.Position)
-	local to = pivot:PointToObjectSpace(camera.Focus.Position)
-	local half = building:GetAttribute("HalfSize") :: Vector2
+	local from = pivot:PointToObjectSpace(start)
+	local to = pivot:PointToObjectSpace(finish)
+	local half = (building:GetAttribute("HalfSize") :: Vector2) + Vector2.new(margin, margin)
 	local top = building:GetAttribute("Height") :: number?
 		or (building:GetAttribute("Floors") :: number) * (building:GetAttribute("FloorHeight") :: number) + 6
+	top += margin
 	local low, high = Vector3.new(-half.X, -1, -half.Y), Vector3.new(half.X, top, half.Y)
-	if to:Max(low):Min(high) == to then
-		return false -- the player looks at the building itself
+	if from:Max(low):Min(high) == from then
+		return nil, nil
 	end
 	local enter, leave = 0, 1 -- the part of the line inside the box
 	local direction = to - from
@@ -86,7 +87,7 @@ local function isInTheWay(building: Model): boolean
 		local a, b = (low :: any)[axis], (high :: any)[axis]
 		if math.abs(step) < 1e-4 then
 			if start < a or start > b then
-				return false
+				return nil, nil
 			end
 		else
 			local t0, t1 = (a - start) / step, (b - start) / step
@@ -94,7 +95,16 @@ local function isInTheWay(building: Model): boolean
 			leave = math.min(leave, math.max(t0, t1))
 		end
 	end
-	return enter < leave
+	if enter < leave then
+		return enter, leave
+	end
+	return nil, nil
+end
+
+-- True if the building stands between the camera and what it looks at.
+local function isInTheWay(building: Model): boolean
+	local camera = workspace.CurrentCamera
+	return FloorView.getCrossing(building, camera.Focus.Position, camera.CFrame.Position, 0) ~= nil
 end
 
 local function setBodyHidden(body: Model, hidden: boolean)

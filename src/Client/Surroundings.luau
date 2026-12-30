@@ -19,7 +19,7 @@ local DANGER_RADIUS = 7 -- a way this close to a zombie counts as longer
 local DANGER = 6
 local TOUCH = 2.8 -- closer than this, the zombie itself is in the way
 
-export type Zombie = { root: BasePart, position: Vector3, distance: number, isOpen: boolean }
+export type Zombie = { root: BasePart, position: Vector3, distance: number, isOpen: boolean, isAsleep: boolean }
 export type Cell = { x: number, z: number }
 
 local Surroundings = {
@@ -80,9 +80,10 @@ function Surroundings.look(root: BasePart, feet: Vector3)
 			position = flat(zombieRoot.Position),
 			distance = distance,
 			isOpen = workspace:Raycast(root.Position, offset, params) == nil,
+			isAsleep = model:GetAttribute("Asleep") == true,
 		}
 		table.insert(zombies, zombie)
-		if zombie.isOpen and (not nearest or distance < nearest.distance) then
+		if zombie.isOpen and not zombie.isAsleep and (not nearest or distance < nearest.distance) then
 			nearest = zombie
 		end
 	end
@@ -92,7 +93,7 @@ function Surroundings.getZombies(): { Zombie }
 	return zombies
 end
 
--- The nearest one without a wall in between.
+-- The nearest one that is awake, without a wall in between.
 function Surroundings.getNearest(): Zombie?
 	return nearest
 end

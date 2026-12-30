@@ -1,7 +1,9 @@
 --!strict
 -- Turns the moving parts of the train on this player's screen: the doors, the
--- wheels with their rods, the driver's lever and the door of the fire. The
+-- wheels with their rods, the driver's lever and the door of the fire. Hides the
+-- steps at the doors while it drives. The
 -- server only says what is open and how fast it goes.
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -15,6 +17,7 @@ local SEE_DISTANCE = 400 -- wheels farther away stand still
 local LEVER_ANGLE = math.rad(17) -- for each step of the lever
 local FIRE_ANGLE = math.rad(105)
 local FIRE_TIME = 0.9 -- seconds the fire door stays open
+local STEPS_TIME = 0.35 -- seconds in which the steps come and go
 
 type Joint = { motor: Motor6D, rest: CFrame, part: BasePart }
 
@@ -45,6 +48,19 @@ local function startDoor(door: BasePart)
 		end
 	end
 	door:GetAttributeChangedSignal("Open"):Connect(update)
+	update()
+end
+
+local function startSteps(train: Instance)
+	local function update()
+		local out = train:GetAttribute("StepsOut") ~= false
+		for _, part in CollectionService:GetTagged("TrainStep") do
+			if part.Name == "Step" or part.Name == "Stringer" then
+				TweenService:Create(part, TweenInfo.new(STEPS_TIME), { Transparency = if out then 0 else 1 }):Play()
+			end
+		end
+	end
+	train:GetAttributeChangedSignal("StepsOut"):Connect(update)
 	update()
 end
 
@@ -119,6 +135,7 @@ function TrainView.start()
 	task.spawn(function()
 		local train = workspace:WaitForChild("Railway"):WaitForChild("Train")
 		train:WaitForChild("Root")
+		startSteps(train)
 		folder = Instance.new("Folder")
 		folder.Name = "TrainWheels"
 		folder.Parent = workspace

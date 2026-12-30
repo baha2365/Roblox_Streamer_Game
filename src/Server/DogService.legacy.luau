@@ -96,6 +96,7 @@ local function isZombieNear(position: Vector3): boolean
 		local feet = Floors.getFeet(zombie :: Model)
 		if
 			feet
+			and not zombie:GetAttribute("Asleep")
 			and (feet - position).Magnitude < Config.AlertDistance
 			and Floors.isSameFloor(place, Floors.locate(feet))
 		then

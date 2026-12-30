@@ -1,5 +1,5 @@
 --!strict
--- A small health bar with the number above every living zombie.
+-- A small health bar with the number above every living zombie, unless it sleeps.
 local CollectionService = game:GetService("CollectionService")
 local TweenService = game:GetService("TweenService")
 
@@ -74,6 +74,12 @@ local function add(zombie: Instance)
 	end
 	humanoid.HealthChanged:Connect(update)
 	update()
+
+	local function showAwake()
+		back.Visible = not zombie:GetAttribute("Asleep")
+	end
+	zombie:GetAttributeChangedSignal("Asleep"):Connect(showAwake)
+	showAwake()
 
 	bars[zombie] = gui
 	gui.Parent = head

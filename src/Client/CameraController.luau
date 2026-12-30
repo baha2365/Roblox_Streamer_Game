@@ -2,12 +2,17 @@
 -- Sims-style camera. It orbits a focus point on the ground: pan moves the
 -- point, rotate and zoom move the camera around it. It follows the character
 -- until the player pans, and follows again after CameraCenter (F).
+-- It tilts from straight down to level. The flatter it looks, the closer it
+-- comes, and it stays in front of buildings, so the horizon is in view.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.GameConfig).Camera
+local Floors = require(ReplicatedStorage.Shared.Floors)
+local FloorView = require(script.Parent.FloorView)
+local SeeThrough = require(script.Parent.SeeThrough)
 local TrainRide = require(script.Parent.TrainRide)
 local context = ReplicatedStorage:WaitForChild("Inputs"):WaitForChild("GameplayContext")
 local panAction = context:WaitForChild("CameraPan")
@@ -16,6 +21,10 @@ local zoomAction = context:WaitForChild("CameraZoom")
 local orbitAction = context:WaitForChild("CameraOrbitHold")
 local grabAction = context:WaitForChild("CameraGrabHold")
 local centerAction = context:WaitForChild("CameraCenter")
+
+local WALL_GAP = 1.5 -- studs the camera keeps from a building
+local LEAST_ROOM = 8 -- with less room than this, the building opens instead (see FloorView)
+local LEAST_SLOPE = 0.35 -- keeps dragging the ground slow in a flat view
 
 local player = Players.LocalPlayer
 
@@ -33,6 +42,9 @@ local following = true
 local hasFocus = false
 local touchPanEnabled = true
 local lastPointer = Vector2.zero
+local room = 1 -- the share of the distance that no building takes away
+local seenDistance = Config.StartDistance -- studs from the focus to the camera
+local fieldOfView = Config.FieldOfView
 
 local function getRoot(): BasePart?
 	local character = player.Character
@@ -73,13 +85,13 @@ end
 
 -- Height of the visible area at the focus point, in studs.
 local function viewHeight(): number
-	return 2 * current.distance * math.tan(math.rad(Config.FieldOfView) / 2)
+	return 2 * seenDistance * math.tan(math.rad(fieldOfView) / 2)
 end
 
 -- Drags the ground along with a pointer that moved by this many pixels.
 local function dragBy(pixels: Vector2)
 	local studsPerPixel = viewHeight() / workspace.CurrentCamera.ViewportSize.Y
-	panBy(-pixels.X * studsPerPixel, pixels.Y * studsPerPixel / math.sin(current.pitch))
+	panBy(-pixels.X * studsPerPixel, pixels.Y * studsPerPixel / math.max(math.sin(current.pitch), LEAST_SLOPE))
 end
 
 local function readInput(dt: number)
@@ -102,10 +114,31 @@ local function readInput(dt: number)
 	end
 end
 
+-- 1 for a level view, 0 from LowPitch up.
+local function getLowness(): number
+	local share = math.clamp(math.deg(current.pitch) / Config.LowPitch, 0, 1)
+	return 1 - share * share * (3 - 2 * share)
+end
+
+-- The share of the way from the focus to the camera before the first building.
+local function findRoom(focus: Vector3, position: Vector3): number
+	local here = Floors.locate(focus).building
+	local least = LEAST_ROOM / math.max((position - focus).Magnitude, 0.1)
+	local nearest = 1
+	for _, building in Floors.getBuildings() do
+		-- On board, the whole train is open.
+		local isOpen = building == here or (Floors.isWagon(here) and Floors.isWagon(building))
+		local enter = if isOpen then nil else FloorView.getCrossing(building, focus, position, WALL_GAP)
+		if enter and enter > least then
+			nearest = math.min(nearest, enter)
+		end
+	end
+	return nearest
+end
+
 local function update(dt: number)
 	local camera = workspace.CurrentCamera
 	camera.CameraType = Enum.CameraType.Scriptable
-	camera.FieldOfView = Config.FieldOfView
 
 	readInput(dt)
 
@@ -128,11 +161,23 @@ local function update(dt: number)
 	current.pitch += (target.pitch - current.pitch) * alpha
 	current.distance += (target.distance - current.distance) * alpha
 
-	camera.CFrame = CFrame.new(current.focus)
-		* CFrame.Angles(0, current.yaw, 0)
-		* CFrame.Angles(-current.pitch, 0, 0)
-		* CFrame.new(0, 0, current.distance)
+	local lowness = getLowness()
+	local center = current.focus + Vector3.new(0, Config.LevelLift * lowness, 0)
+	local view = CFrame.new(center) * CFrame.Angles(0, current.yaw, 0) * CFrame.Angles(-current.pitch, 0, 0)
+	local distance = current.distance * (1 + (Config.LevelZoom - 1) * lowness)
+	local newRoom = 1
+	if lowness > 0 then
+		newRoom = 1 + (findRoom(center, view * Vector3.new(0, 0, distance)) - 1) * math.min(lowness * 3, 1)
+	end
+	-- Closer at once, or it would be inside the building, but back smoothly.
+	room = if newRoom < room then newRoom else room + (newRoom - room) * alpha * 0.5
+	seenDistance = distance * room
+	fieldOfView = Config.FieldOfView + (Config.LevelFieldOfView - Config.FieldOfView) * lowness
+
+	camera.FieldOfView = fieldOfView
+	camera.CFrame = view * CFrame.new(0, 0, seenDistance)
 	camera.Focus = CFrame.new(current.focus)
+	SeeThrough.update(center, camera.CFrame.Position, lowness > 0.3, dt)
 end
 
 local function connectTouch()
@@ -143,9 +188,11 @@ local function connectTouch()
 		end
 		local step = translation - lastPan
 		lastPan = translation
-		-- Two fingers are for zoom and rotate, handled below.
+		-- Two fingers tilt here, and zoom and rotate below.
 		if not processed and touchPanEnabled and #touches == 1 then
 			dragBy(step)
+		elseif not processed and #touches == 2 then
+			rotateBy(0, step.Y * Config.MouseSensitivity)
 		end
 	end)
 

@@ -2,6 +2,9 @@
 -- Brings zombies into the world and walks each one to the nearest character,
 -- where it hits until the character dies. The kinds of zombies are in
 -- GameConfig.Zombies.Types: slow ones and runners.
+-- By day all of them sleep, standing on the streets and in the buildings (see
+-- Workspace.ZombieSleepSpots), and carry the attribute "Asleep". One that is hurt
+-- wakes up and fights. At night all of them are awake.
 -- Living zombies carry the "Zombie" tag; ShootingService looks for that.
 local CollectionService = game:GetService("CollectionService")
 local PathfindingService = game:GetService("PathfindingService")
@@ -9,6 +12,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
+local DayCycle = require(ReplicatedStorage.Shared.DayCycle)
 local Floors = require(ReplicatedStorage.Shared.Floors)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local PathRepair = require(ReplicatedStorage.Shared.PathRepair)
@@ -35,6 +39,18 @@ local LEFT_BEHIND = 300 -- studs from the nearest character where it is given up
 local SIEGE_DISTANCE = 9.6
 local SIEGE_SPREAD = 7
 
+-- For the day.
+local SLEEP_THINK_TIME = 0.2
+local RISE_TIME = 0.8 -- seconds from waking up to the first step
+local CALM_DISTANCE = 60 -- one that was hurt falls asleep again when everybody is this far away
+local WALK_OFF_TIME = 12 -- seconds one may look for a better place to sleep
+local WALK_OFF_DISTANCE = 60 -- and how far away that may be
+local ELBOW_ROOM = Vector3.new(5.5, 4, 5.5) -- with less free space it stands in the way
+local FIRST_DISTANCE = 35 -- studs from a player for those that are there from the start
+local NEW_DISTANCE, FAR_DISTANCE = 90, 170 -- and for those that come later, out of sight
+local SEEN_DISTANCE = 130 -- from here they may also appear in sight
+local SPOT_SPACING = 8 -- studs between two that sleep
+
 -- Only for zombies that are faster than the character.
 local RUNNER_THINK_TIME = 0.03 -- at that speed a longer step misses corners
 local PASS_DISTANCE = 3 -- studs beside a corner that still count as past it
@@ -44,6 +60,7 @@ local OVERTAKE_DISTANCE = 7 -- studs before a slower zombie where it steps aside
 
 local templates = ServerStorage.Zombies
 local spawns = workspace:WaitForChild("ZombieSpawns")
+local sleepSpots = workspace:WaitForChild("ZombieSleepSpots")
 local folder = Instance.new("Folder")
 folder.Name = "Zombies"
 folder.Parent = workspace
@@ -96,6 +113,47 @@ local function isOpen(from: Vector3, to: Vector3): boolean
 	table.insert(solids, workspace.TestMap.House.Walls)
 	params.FilterDescendantsInstances = solids
 	return workspace:Raycast(from, to - from, params) == nil
+end
+
+-- True if no building hides a place from every character.
+local function isSeen(feet: Vector3): boolean
+	for _, root in getTargets() do
+		if isOpen(root.Position + Vector3.new(0, 2, 0), feet + Vector3.new(0, 4, 0)) then
+			return true
+		end
+	end
+	return false
+end
+
+-- True if one that stands here would block a door, the stairs or a narrow way.
+local function isInTheWay(feet: Vector3): boolean
+	local place = Floors.locate(feet)
+	if place.low ~= place.high then
+		return true
+	end
+	local ignored: { Instance } = { folder }
+	for _, player in Players:GetPlayers() do
+		if player.Character then
+			table.insert(ignored, player.Character)
+		end
+	end
+	local params = OverlapParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = ignored
+	params.RespectCanCollide = true
+	params.MaxParts = 1
+	local middle = feet + Vector3.new(0, 1 + ELBOW_ROOM.Y / 2, 0)
+	return #workspace:GetPartBoundsInBox(CFrame.new(middle), ELBOW_ROOM, params) > 0
+end
+
+local function isTaken(spot: Vector3, except: Model?): boolean
+	for _, zombie in CollectionService:GetTagged("Zombie") do
+		local root = zombie ~= except and zombie:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if root and (root.Position - spot).Magnitude < SPOT_SPACING then
+			return true
+		end
+	end
+	return false
 end
 
 -- True if another zombie stands right in front, closer to the character. Without
@@ -295,6 +353,96 @@ local function run(zombie: Model, humanoid: Humanoid, root: BasePart, kind: Game
 		end
 	end
 
+	local asleep = zombie:GetAttribute("Asleep") == true
+	local provoked = false -- hurt by day
+	local turnTime: number? = nil -- when it falls asleep or wakes up
+	local lastHealth = humanoid.Health
+	humanoid.HealthChanged:Connect(function(health)
+		if health < lastHealth and not DayCycle.isNight() then
+			provoked = true
+		end
+		lastHealth = health
+	end)
+
+	-- Before it falls asleep in a door or on the stairs, it walks to a better place
+	-- near by.
+	local function walkOff()
+		local feet = getFeet(humanoid, root)
+		if Train.isAboard(feet) or not isInTheWay(feet) then
+			return
+		end
+		local spots: { Vector3 } = {}
+		for _, group in { sleepSpots, spawns } do
+			for _, part in group:GetChildren() do
+				if part:IsA("BasePart") and (part.Position - feet).Magnitude < WALK_OFF_DISTANCE and not isTaken(part.Position, zombie) then
+					table.insert(spots, part.Position)
+				end
+			end
+		end
+		table.sort(spots, function(a, b)
+			return (a - feet).Magnitude < (b - feet).Magnitude
+		end)
+		local route: { Vector3 }? = nil
+		for i = 1, math.min(#spots, 4) do
+			route = computePath(widePath, feet, spots[i]) or computePath(tightPath, feet, spots[i])
+			if route then
+				break
+			end
+		end
+		local finish = os.clock() + WALK_OFF_TIME
+		local next = 2
+		while route and route[next] and os.clock() < finish and humanoid.Health > 0 and zombie.Parent do
+			if provoked or DayCycle.isNight() then
+				return
+			end
+			local step = flat(route[next] - root.Position)
+			if step.Magnitude < Movement.CornerDistance then
+				next += 1
+			else
+				move(step.Unit * math.min(1, kind.Speed / humanoid.WalkSpeed, 7 / humanoid.WalkSpeed))
+			end
+			task.wait(RUNNER_THINK_TIME)
+		end
+		move(Vector3.zero)
+	end
+
+	-- Lets it fall asleep and wake up. Returns true while it sleeps.
+	local function sleep(distance: number): boolean
+		local now = os.clock()
+		local isNight = DayCycle.isNight()
+		if isNight or (provoked and distance > CALM_DISTANCE) then
+			provoked = false
+		end
+		local shouldSleep = not isNight and not provoked
+		if shouldSleep == asleep then
+			turnTime = nil
+			return asleep
+		end
+		-- Not all of them in the same moment, but at once when it is hurt.
+		local due = if provoked then now else turnTime or now + math.random() * Config.WakeTime
+		turnTime = due
+		if now < due then
+			return asleep
+		end
+		turnTime = nil
+		if shouldSleep then
+			walkOff()
+			asleep = not provoked and not DayCycle.isNight()
+		else
+			asleep = false
+		end
+		zombie:SetAttribute("Asleep", if asleep then true else nil)
+		if not asleep then
+			task.wait(RISE_TIME)
+		end
+		points = nil
+		pathTime = -math.huge
+		nextHit = math.huge
+		progressPosition = root.Position
+		progressTime = os.clock()
+		return asleep
+	end
+
 	-- True if a runner is already past a corner that it didn't quite touch.
 	local function isPast(corners: { Vector3 }, i: number): boolean
 		if not isRunner or i < 2 then
@@ -323,6 +471,15 @@ local function run(zombie: Model, humanoid: Humanoid, root: BasePart, kind: Game
 		if target and distance > LEFT_BEHIND then
 			zombie:Destroy()
 			break
+		end
+		if sleep(distance) then
+			move(Vector3.zero)
+			if target and distance > FAR_DISTANCE + 10 and not isSeen(getFeet(humanoid, root)) then
+				zombie:Destroy() -- another one sleeps closer to the players instead
+				break
+			end
+			task.wait(SLEEP_THINK_TIME)
+			continue
 		end
 		local offset = if target then flat(target.Position - root.Position) else Vector3.zero
 		local isClear = target ~= nil and isOpen(root.Position, target.Position)
@@ -469,10 +626,43 @@ local function pickSpawn(): BasePart?
 	return if #good > 0 then good[math.random(#good)] else nearestFar or farthest
 end
 
+-- A free place for one that sleeps.
+local function pickSleepSpot(isFirst: boolean): BasePart?
+	local insideCount = 0
+	for _, zombie in CollectionService:GetTagged("Zombie") do
+		if zombie:GetAttribute("Inside") then
+			insideCount += 1
+		end
+	end
+	local wantsInside = insideCount < math.floor(Config.Asleep * Config.AsleepInside + 0.5)
+	local good, other = {}, {}
+	for _, group in { sleepSpots, spawns } do
+		for _, part in group:GetChildren() do
+			if not part:IsA("BasePart") then
+				continue
+			end
+			local _, distance = getNearest(part.Position)
+			if distance > FAR_DISTANCE or distance < (if isFirst then FIRST_DISTANCE else NEW_DISTANCE) then
+				continue
+			elseif isTaken(part.Position) or (not isFirst and distance < SEEN_DISTANCE and isSeen(part.Position)) then
+				continue
+			end
+			local isInside = part:GetAttribute("Inside") == true
+			if isInside == wantsInside then
+				table.insert(good, part)
+			elseif not isInside then
+				table.insert(other, part)
+			end
+		end
+	end
+	local list = if #good > 0 then good else other
+	return if #list > 0 then list[math.random(#list)] else nil
+end
+
 -- A kind that has less than its share of the zombies on the map, or of the ones
 -- that came lately, or else the regular one. Only counting the map isn't enough:
 -- a player who kills quickly never has 4 zombies around, so 1 of 4 never came.
-local function pickKind(): string
+local function pickKind(limit: number): string
 	local rest = "Zombie"
 	local picked = nil :: string?
 	for name, kind in Config.Types do
@@ -482,7 +672,7 @@ local function pickKind(): string
 			continue
 		end
 		local count = aliveOf[name] or 0
-		local most = math.max(1, math.floor(Config.MaxAlive * share + 0.001))
+		local most = math.max(1, math.floor(limit * share + 0.001))
 		owed[name] = math.min((owed[name] or 0) + share, 1 + share)
 		local isDue = owed[name] > 0.999 and count < most
 		if not picked and (isDue or count < math.floor((alive + 1) * share + 0.001)) then
@@ -493,12 +683,11 @@ local function pickKind(): string
 	return picked or rest
 end
 
-local function spawnZombie()
-	local place = pickSpawn()
-	if not place then
-		return
-	end
-	local name = pickKind()
+-- Seconds of sleep that are still to be waited for, from those killed by day.
+local killDebt = 0
+
+local function spawnZombie(place: BasePart, isAsleep: boolean)
+	local name = pickKind(if isAsleep then Config.Asleep else Config.MaxAlive)
 	local kind = Config.Types[name]
 	local zombie = templates[name]:Clone() :: Model
 	local humanoid = zombie:FindFirstChildOfClass("Humanoid") :: Humanoid
@@ -513,7 +702,9 @@ local function spawnZombie()
 	local ground = place.Position - Vector3.new(0, place.Size.Y / 2, 0)
 	local height = root.Size.Y / 2 + humanoid.HipHeight
 	local target = getNearest(ground)
-	local look = if target then flat(target.Position - ground) else Vector3.zAxis
+	local look = if target and not isAsleep
+		then flat(target.Position - ground)
+		else CFrame.Angles(0, math.random() * 2 * math.pi, 0).LookVector
 	local goal = CFrame.lookAlong(ground + Vector3.new(0, height + 0.1, 0), look)
 	zombie:PivotTo(goal * root.CFrame:ToObjectSpace(zombie:GetPivot()))
 
@@ -524,21 +715,51 @@ local function spawnZombie()
 		aliveOf[name] -= 1
 	end)
 	humanoid.Died:Once(function()
+		if not DayCycle.isNight() then
+			killDebt += Config.SleeperReturnTime
+		end
 		onDied(zombie, root)
 	end)
+	if isAsleep then
+		zombie:SetAttribute("Asleep", true)
+		zombie:SetAttribute("Inside", place:GetAttribute("Inside"))
+	end
 	zombie:AddTag("Zombie")
 	zombie.Parent = folder
 	root:SetNetworkOwner(nil) -- the server walks it, whoever is near
 	task.spawn(run, zombie, humanoid, root, kind)
 end
 
+-- By day: brings those that sleep. The first ones are there from the start.
+local isFirstDay = true
+local function fillSleepers(deltaTime: number)
+	killDebt = math.max(killDebt - deltaTime, 0)
+	local wanted = Config.Asleep - math.ceil(killDebt / Config.SleeperReturnTime)
+	for _ = 1, if isFirstDay then wanted - alive else math.min(wanted - alive, 1) do
+		local spot = pickSleepSpot(isFirstDay)
+		if not spot then
+			break
+		end
+		spawnZombie(spot, true)
+	end
+	isFirstDay = false
+end
+
 local playingSince: number? = nil
 local lastSpawn = -math.huge
+local lastLoop = os.clock()
 while true do
 	local now = os.clock()
+	local deltaTime = now - lastLoop
+	lastLoop = now
 	if #getTargets() == 0 then
 		playingSince = nil
+	elseif not DayCycle.isNight() then
+		playingSince = playingSince or now
+		fillSleepers(deltaTime)
 	else
+		isFirstDay = false
+		killDebt = 0
 		playingSince = playingSince or now
 		if
 			alive < Config.MaxAlive
@@ -546,7 +767,10 @@ while true do
 			and now - lastSpawn >= Config.SpawnInterval
 		then
 			lastSpawn = now
-			spawnZombie()
+			local place = pickSpawn()
+			if place then
+				spawnZombie(place, false)
+			end
 		end
 	end
 	task.wait(0.5)

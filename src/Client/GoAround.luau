@@ -17,6 +17,7 @@ local TrainRide = require(script.Parent.TrainRide)
 local LOOK_AHEAD = 14 -- studs of the way that are checked for zombies
 local CLEARANCE = 4.5 -- studs it keeps from a zombie; closer, it would be hit
 local ZOMBIE_STEP = 2.5 -- studs a zombie may come closer meanwhile
+local ASLEEP_BONUS = 1.5 -- studs closer it may pass one that sleeps
 local TOUCH = 2.8 -- closer than this, the zombie itself is in the way
 local CARE_RADIUS = 7 -- a way this close to a zombie counts as longer
 local CARE = 6
@@ -64,9 +65,10 @@ local function getGap(point: Vector3, feet: Vector3, onlyOpen: boolean): number
 	for _, zombie in Surroundings.getZombies() do
 		local isLevel = math.abs(zombie.root.Position.Y - ROOT_HEIGHT - point.Y) < SAME_HEIGHT
 		if isLevel and (zombie.isOpen or not onlyOpen) then
-			local step = math.clamp(zombie.distance - CLEARANCE, 0, ZOMBIE_STEP)
+			local step = if zombie.isAsleep then 0 else math.clamp(zombie.distance - CLEARANCE, 0, ZOMBIE_STEP)
 			local next = zombie.position:Lerp(here, step / math.max(zombie.distance, 0.1))
-			gap = math.min(gap, (getClosest(at, zombie.position, next) - at).Magnitude)
+			local bonus = if zombie.isAsleep then ASLEEP_BONUS else 0
+			gap = math.min(gap, (getClosest(at, zombie.position, next) - at).Magnitude + bonus)
 		end
 	end
 	return gap

@@ -6,6 +6,7 @@
 --   Throttle: what the driver chose, -1 back, 0 stop, 1 slow, 2 fast
 --   Speed: studs per second   Fuel: studs it can still drive
 --   Coal, Wood: loads left in the tender   Travelled: studs from the station
+--   StepsOut: the steps at the doors are there, which is only while it stands
 -- A character that carries fuel to the fire has the attribute "Carrying".
 --
 -- Clients ask through Remotes.TrainAction:
@@ -144,6 +145,22 @@ local function closeBehind()
 			setOpen(door, false)
 		end
 	end
+end
+
+-- The steps are only there while the train stands. Client.TrainView fades them.
+local stepsOut: boolean? = nil
+local function setStepsOut(out: boolean)
+	if stepsOut == out then
+		return
+	end
+	stepsOut = out
+	for _, part in CollectionService:GetTagged("TrainStep") do
+		if part.Name == "Ramp" or part.Name == "StepGuard" then
+			part.CanCollide = out
+			part.CanQuery = out
+		end
+	end
+	train:SetAttribute("StepsOut", out)
 end
 
 ---------------------------------------------------------------- fuel
@@ -491,6 +508,7 @@ for _, door in Train.getDoors() do
 end
 showStock("Coal")
 showStock("Wood")
+setStepsOut(true)
 train:SetAttribute("FuelMax", Config.FuelMax)
 train:SetAttribute("Fuel", fuel)
 train:SetAttribute("Throttle", 0)
@@ -504,6 +522,7 @@ while true do
 	task.wait(STEP)
 	hitZombies()
 	closeBehind()
+	setStepsOut(speed == 0)
 	if fuel <= 0 and speed == 0 and throttle ~= 0 then
 		throttle = 0
 		train:SetAttribute("Throttle", 0)

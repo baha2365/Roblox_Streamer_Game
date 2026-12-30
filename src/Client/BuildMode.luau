@@ -28,7 +28,7 @@ local GOOD_COLOR = Color3.new(1, 1, 1)
 local BAD_COLOR = Color3.fromRGB(235, 80, 80)
 
 local HINTS = {
-	live = "Click: walk or use furniture   |   WASD or middle drag: move camera   |   Q/E or right drag: rotate   |   Wheel: zoom   |   F: find me   |   B: build",
+	live = "Click: walk or use furniture   |   WASD or middle drag: move camera   |   Q/E or right drag: rotate and tilt   |   Wheel: zoom   |   F: find me   |   B: build",
 	idle = "Click a wall to show its arrows   |   Click furniture to pick it up   |   B: back to playing",
 	arrows = "Drag a white arrow to move that wall   |   Click elsewhere to hide the arrows   |   B: back to playing",
 	carry = "Click: put down   |   R or , . : turn   |   X: put back",

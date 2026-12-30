@@ -93,7 +93,8 @@ local function findTarget(
 ): Model?
 	local best, bestDistance = nil :: Model?, math.huge
 	for _, zombie in CollectionService:GetTagged("Zombie") do
-		if zombie:IsA("Model") and isAlive(zombie) then
+		local isLeftAlone = zombie:GetAttribute("Asleep") and not GameConfig.Zombies.ShootAsleep
+		if zombie:IsA("Model") and isAlive(zombie) and not isLeftAlone then
 			local offset = (zombie:GetPivot().Position - root.Position) * Vector3.new(1, 0, 1)
 			local distance = offset.Magnitude
 			if distance > range then

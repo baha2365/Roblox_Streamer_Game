@@ -2,7 +2,7 @@
 -- While the player's character stands somewhere and a zombie comes too close, it
 -- walks backwards slowly to the safest place around, still facing the zombie.
 -- When the zombies are dead it walks back to where it stood. If it sits or lies,
--- it gets up first. Anything the player clicks goes first. The numbers are in GameConfig.BackAway.
+-- it gets up first. Sleeping zombies don't bother it. Anything the player clicks goes first. The numbers are in GameConfig.BackAway.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -69,6 +69,9 @@ local function choose(feet: Vector3)
 	-- Zombies walk around things too, so a place behind a wall is safer.
 	local inside, outside = {}, {}
 	for _, zombie in Surroundings.getZombies() do
+		if zombie.isAsleep then
+			continue
+		end
 		local position = zombie.position
 		local cell = Surroundings.toCell(position)
 		local isInside = math.max(math.abs(cell.x - middle.x), math.abs(cell.z - middle.z)) <= Surroundings.RADIUS
@@ -137,7 +140,7 @@ local function isComing(): boolean
 		local model = zombie.root.Parent
 		local humanoid = model and model:FindFirstChildOfClass("Humanoid")
 		local speed = if humanoid then humanoid.WalkSpeed else 0
-		if zombie.isOpen and zombie.distance < math.max(Config.GetUpDistance, speed * Config.GetUpTime) then
+		if zombie.isOpen and not zombie.isAsleep and zombie.distance < math.max(Config.GetUpDistance, speed * Config.GetUpTime) then
 			return true
 		end
 	end

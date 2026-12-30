@@ -39,8 +39,15 @@ return {
 
 		StartYaw = 25, -- degrees; 0 looks at the house from the road
 		StartPitch = 50, -- degrees; 90 looks straight down
-		MinPitch = 25,
-		MaxPitch = 80,
+		MinPitch = 0, -- 0 looks level, at the horizon
+		MaxPitch = 90,
+
+		-- Below LowPitch the camera comes down behind the character, more and more
+		-- the flatter it looks. These are for a level view.
+		LowPitch = 25,
+		LevelZoom = 0.45, -- share of the distance that is left
+		LevelFieldOfView = 50,
+		LevelLift = 2.5, -- studs the view is raised, to look over the shoulder
 
 		StartDistance = 75, -- studs from the point the camera looks at
 		MinDistance = 25,
@@ -100,7 +107,25 @@ return {
 		TiredUntil = 5, -- energy at which the character walks normally again
 	},
 
+	-- One day and one night. The clock runs from 6:00 to 18:00 by day, and from
+	-- 18:00 to 6:00 by night, so each may take as long as you like.
+	DayNight = {
+		DayTime = 5 * 60, -- seconds from sunrise to sunset; all zombies sleep
+		NightTime = 4 * 60, -- seconds from sunset to sunrise; all zombies are awake
+		StartHour = 8, -- what the clock shows when a server starts
+		WarningTime = 30, -- seconds before the night when a message says so
+	},
+
 	Zombies = {
+		-- By day they sleep, standing: this many around the players, and this part
+		-- of them inside buildings. In the evening all of them wake up and attack.
+		Asleep = 8,
+		AsleepInside = 0.3,
+		ShootAsleep = true, -- false: weapons leave sleeping zombies alone
+		SleeperReturnTime = 30, -- seconds before one that was killed by day is replaced
+		WakeTime = 15, -- seconds within which all of them wake up or fall asleep
+
+		-- At night new ones keep coming:
 		MaxAlive = 4, -- no new zombie comes while this many are around
 		FirstSpawnDelay = 5, -- seconds before the first zombie
 		SpawnInterval = 6, -- seconds between zombies
