@@ -182,7 +182,7 @@ local function animate(character: Model)
 end
 
 function UseItems.start()
-	ClickToMove.setClickHandler(onClick)
+	ClickToMove.addClickHandler(onClick)
 
 	player.CharacterAdded:Connect(function(character)
 		clickId += 1

@@ -8,6 +8,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.GameConfig).Camera
+local TrainRide = require(script.Parent.TrainRide)
 local context = ReplicatedStorage:WaitForChild("Inputs"):WaitForChild("GameplayContext")
 local panAction = context:WaitForChild("CameraPan")
 local rotateAction = context:WaitForChild("CameraRotate")
@@ -60,8 +61,11 @@ local function panBy(right: number, forward: number)
 	following = false
 	local rotation = CFrame.Angles(0, current.yaw, 0)
 	local moved = target.focus + rotation.RightVector * right + rotation.LookVector * forward
+	-- Along the railway, the area around the character counts too.
+	local root = getRoot()
+	local here = if root then root.Position.X else 0
 	target.focus = Vector3.new(
-		math.clamp(moved.X, Config.BoundsMin.X, Config.BoundsMax.X),
+		math.clamp(moved.X, math.min(Config.BoundsMin.X, here + Config.BoundsMin.X), math.max(Config.BoundsMax.X, here + Config.BoundsMax.X)),
 		moved.Y,
 		math.clamp(moved.Z, Config.BoundsMin.Y, Config.BoundsMax.Y)
 	)
@@ -184,6 +188,10 @@ function CameraController.isFollowing(): boolean
 end
 
 function CameraController.start()
+	TrainRide.onMoved(function(moved)
+		target.focus += moved
+		current.focus += moved
+	end)
 	centerAction.Pressed:Connect(CameraController.center)
 	connectTouch()
 

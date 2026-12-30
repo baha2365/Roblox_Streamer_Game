@@ -6,6 +6,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Floors = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Floors"))
+local Train = require(ReplicatedStorage.Shared:WaitForChild("Train"))
 local ClickToMove = require(script.Parent.ClickToMove)
 
 local LOOK_TIME = 0.1 -- seconds between looking for zombies
@@ -110,6 +111,7 @@ end
 
 local known: { [number]: { isFree: boolean, untilTime: number } } = {}
 local knownHeight = 0
+local isAboard = false -- on the train the cells move with it
 local ownGap = math.huge -- studs from the character to the nearest zombie
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -139,12 +141,17 @@ function Surroundings.getKey(x: number, z: number): number
 	return x * 65536 + z
 end
 
+local function getOrigin(): Vector3
+	return if isAboard then Train.getShift() else Vector3.zero
+end
+
 function Surroundings.toCell(point: Vector3): Cell
+	point -= getOrigin()
 	return { x = math.round(point.X / CELL), z = math.round(point.Z / CELL) }
 end
 
 function Surroundings.toPoint(x: number, z: number): Vector3
-	return Vector3.new(x * CELL, knownHeight, z * CELL)
+	return Vector3.new(x * CELL, knownHeight, z * CELL) + getOrigin()
 end
 
 -- True if the character can stand there: ground at its height that is not
@@ -298,9 +305,11 @@ end
 -- Call this before the functions below and above that look at cells.
 function Surroundings.prepare(feet: Vector3)
 	local height = getGroundHeight(feet)
-	if math.abs(height - knownHeight) > 0.7 then
+	local nowAboard = Train.isAboard(feet)
+	if math.abs(height - knownHeight) > 0.7 or nowAboard ~= isAboard then
 		table.clear(known)
 		knownHeight = height
+		isAboard = nowAboard
 	end
 	ownGap = Surroundings.getGap(feet)
 	ignoreBodies()

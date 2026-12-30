@@ -12,6 +12,7 @@ local BackSpeed = require(Shared:WaitForChild("GameConfig")).BackAway.Speed
 local Floors = require(Shared:WaitForChild("Floors"))
 local ClickToMove = require(script.Parent.ClickToMove)
 local Surroundings = require(script.Parent.Surroundings)
+local TrainRide = require(script.Parent.TrainRide)
 
 local LOOK_AHEAD = 14 -- studs of the way that are checked for zombies
 local CLEARANCE = 4.5 -- studs it keeps from a zombie; closer, it would be hit
@@ -268,6 +269,10 @@ local function stopClimbing(character: Model)
 end
 
 function GoAround.start()
+	TrainRide.onMoved(function(moved)
+		aim = if aim then aim + moved else nil
+		freedAt = if freedAt then freedAt + moved else nil
+	end)
 	player.CharacterAdded:Connect(stopClimbing)
 	if player.Character then
 		task.spawn(stopClimbing, player.Character)

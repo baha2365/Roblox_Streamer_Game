@@ -16,8 +16,9 @@ local isCut: { [Instance]: boolean } = {}
 local hiddenParts: { [BasePart]: boolean } = {}
 local transparencies: { [BasePart]: number } = {}
 -- Walls of buildings never move. Remembering them matters: there are hundreds,
--- and they are checked every frame.
-type Fixed = { building: Model, floor: number, outward: Vector3?, pivot: CFrame }
+-- and they are checked every frame. Those of the train move with their wagon, so
+-- their pivot is kept as it is in the wagon.
+type Fixed = { building: Model, floor: number, outward: Vector3?, pivot: CFrame, isWagon: boolean }
 local fixedWalls: { [Instance]: Fixed | false } = {}
 
 local function setCut(wall: Instance, cut: boolean)
@@ -49,7 +50,8 @@ local function getFixed(wall: Model): Fixed | false
 				building = building,
 				floor = floor,
 				outward = wall:GetAttribute("Outward") :: Vector3?,
-				pivot = wall:GetPivot(),
+				pivot = wall:GetAttribute("Local") or wall:GetPivot(),
+				isWagon = Floors.isWagon(building),
 			}
 			else false
 		fixedWalls[wall] = fixed :: any
@@ -73,6 +75,9 @@ local function update()
 			-- both sides, so they are always cut.
 			local outward = if fixed then fixed.outward else wall:GetAttribute("Outward") :: Vector3?
 			local pivot = if fixed then fixed.pivot else wall:GetPivot()
+			if fixed and fixed.isWagon then
+				pivot = fixed.building:GetPivot() * pivot
+			end
 			setCut(wall, outward == nil or outward:Dot(pivot:PointToObjectSpace(cameraPosition)) > 0)
 		end
 	end

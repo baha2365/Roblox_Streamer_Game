@@ -13,6 +13,7 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local Floors = require(ReplicatedStorage.Shared.Floors)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
+local Train = require(ReplicatedStorage.Shared.Train)
 local Config = GameConfig.Dog
 local Movement = GameConfig.Movement
 
@@ -150,7 +151,7 @@ local function run(player: Player)
 		AgentRadius = Movement.TightRadius,
 		AgentHeight = Movement.AgentHeight,
 		AgentCanJump = false,
-		Costs = { Furniture = math.huge },
+		Costs = { Furniture = math.huge, TrainDoor = math.huge }, -- closed doors
 		WaypointSpacing = CRUMB_DISTANCE,
 	})
 
@@ -188,6 +189,7 @@ local function run(player: Player)
 	local progressPosition = Vector3.zero
 	local progressTime = 0
 	local pathTime = 0
+	local lastShift = Train.getShift()
 
 	local function moveBeside(owner: Model, ownerRoot: BasePart)
 		local place = findPlaceBeside(owner, ownerRoot)
@@ -197,7 +199,7 @@ local function run(player: Player)
 		end
 		humanoid:Move(Vector3.zero)
 		dog:PivotTo(CFrame.lookAlong(place + Vector3.new(0, height, 0), look))
-		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyLinearVelocity = if Train.isAboard(place) then Vector3.new(Train.getSpeed(), 0, 0) else Vector3.zero
 		table.clear(crumbs)
 		following = false
 		lostSince = nil
@@ -209,13 +211,19 @@ local function run(player: Player)
 	local function findPath(to: Vector3)
 		computing = true
 		pathTime = os.clock()
+		local from = getFeet() + Vector3.new(0, 0.2, 0)
+		-- On board, ways are looked for in the plan of the train (see Shared.Train).
+		local isPlanned = Train.isAboard(from) and Train.isAboard(to)
+		if isPlanned then
+			from, to = Train.toPlan(from), Train.toPlan(to)
+		end
 		local ok = pcall(function()
-			path:ComputeAsync(getFeet() + Vector3.new(0, 0.2, 0), to)
+			path:ComputeAsync(from, to)
 		end)
 		if ok and path.Status == Enum.PathStatus.Success then
 			table.clear(crumbs)
 			for _, waypoint in path:GetWaypoints() do
-				table.insert(crumbs, waypoint.Position)
+				table.insert(crumbs, if isPlanned then Train.fromPlan(waypoint.Position) else waypoint.Position)
 			end
 		end
 		computing = false
@@ -233,6 +241,17 @@ local function run(player: Player)
 		local owner = player.Character
 		local ownerRoot, ownerHumanoid = getRoot(owner)
 		local now = os.clock()
+		-- The train carries both of them, but not the places the dog remembers.
+		local shift = Train.getShift()
+		local moved = shift - lastShift
+		lastShift = shift
+		local isRiding = ownerRoot ~= nil and Train.isAboard(getFeet())
+		if isRiding and moved ~= Vector3.zero then
+			progressPosition += moved
+			for i, crumb in crumbs do
+				crumbs[i] = crumb + moved
+			end
+		end
 		if not owner or not ownerRoot or not ownerHumanoid then
 			-- It waits beside the body until its owner is back.
 			humanoid:Move(Vector3.zero)
@@ -377,7 +396,8 @@ local function run(player: Player)
 			humanoid.WalkSpeed = speed
 			humanoid:Move(direction)
 			dog:SetAttribute("State", "Follow")
-			local pace = root.AssemblyLinearVelocity.Magnitude
+			local velocity = root.AssemblyLinearVelocity
+			local pace = (if isRiding then velocity - Vector3.new(Train.getSpeed(), 0, 0) else velocity).Magnitude
 			local isRunning = playing == "Run"
 			if speed > (if isRunning then RUN_FROM - 1 else RUN_FROM) then
 				play("Run", math.clamp(pace / RUN_ANIMATION_SPEED, 0.6, 1.3))

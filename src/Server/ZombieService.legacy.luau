@@ -12,6 +12,7 @@ local ServerStorage = game:GetService("ServerStorage")
 local Floors = require(ReplicatedStorage.Shared.Floors)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local PathRepair = require(ReplicatedStorage.Shared.PathRepair)
+local Train = require(ReplicatedStorage.Shared.Train)
 local Config = GameConfig.Zombies
 local Movement = GameConfig.Movement
 
@@ -28,6 +29,11 @@ local HIT_DELAY = 0.35 -- seconds from raising the arm to the hit
 local STUCK_TIME = 12 -- seconds without getting anywhere before it is replaced
 local BODY_TIME = 3 -- seconds a dead zombie stays
 local PUSH_SPEED = 22 -- studs per second, from the last shot
+local LEFT_BEHIND = 300 -- studs from the nearest character where it is given up
+-- Around the closed train they stand this far from its middle, spread out by up
+-- to this much along it.
+local SIEGE_DISTANCE = 9.6
+local SIEGE_SPREAD = 7
 
 -- Only for zombies that are faster than the character.
 local RUNNER_THINK_TIME = 0.03 -- at that speed a longer step misses corners
@@ -51,7 +57,7 @@ local function createPath(radius: number): Path
 		AgentRadius = radius,
 		AgentHeight = Movement.AgentHeight,
 		AgentCanJump = false,
-		Costs = { Furniture = math.huge },
+		Costs = { Furniture = math.huge, TrainDoor = math.huge }, -- closed doors
 		WaypointSpacing = math.huge, -- only corners
 	})
 end
@@ -180,6 +186,9 @@ local function run(zombie: Model, humanoid: Humanoid, root: BasePart, kind: Game
 	local sideTries = 0
 
 	local approach = Vector3.zero -- the spot beside the character that worked last
+	local isShutOut = false -- the character is on the train and all doors are closed
+	local siegePlace = (math.random() * 2 - 1) * SIEGE_SPREAD
+	local lastShift = Train.getShift()
 
 	local function findRoute(from: Vector3, to: Vector3): { Vector3 }?
 		local waist = Vector3.new(0, 2, 0)
@@ -222,11 +231,35 @@ local function run(zombie: Model, humanoid: Humanoid, root: BasePart, kind: Game
 		pathTime = os.clock()
 		goal = to
 		local from = getFeet(humanoid, root)
+		local isAboard, isTargetAboard = Train.isAboard(from), Train.isAboard(to)
+		-- On board, ways are looked for in the plan of the train (see Shared.Train).
+		local isPlanned = isAboard and isTargetAboard
+		if isPlanned then
+			from, to = Train.toPlan(from), Train.toPlan(to)
+		end
+		local isShut = isAboard ~= isTargetAboard and (Train.isMoving() or not Train.isAnyDoorOpen())
+		isShutOut = isShut and isTargetAboard
+		local route: { Vector3 }? = nil
+		if isShutOut then
+			-- No use looking for a way in. It goes and stands beside the wagon.
+			local train = Train.getRoot() :: BasePart
+			local side = if from.Z > train.Position.Z then 1 else -1
+			to = Vector3.new(to.X + siegePlace, 0.5, train.Position.Z + side * SIEGE_DISTANCE)
+			if not Train.isMoving() then
+				route = computePath(widePath, from, to)
+			end
+		elseif not isShut then
+			route = findRoute(from, to)
+		end
 		-- With no way there, it walks straight on.
-		local route = findRoute(from, to)
 		if not route then
 			route = { from, to }
 			pathTime = os.clock() + 2 -- searching everywhere is slow, so not too often
+		end
+		if isPlanned then
+			for i, point in route do
+				route[i] = Train.fromPlan(point)
+			end
 		end
 		points = route
 		index = math.min(2, #route) -- the first point is where it stands
@@ -273,11 +306,28 @@ local function run(zombie: Model, humanoid: Humanoid, root: BasePart, kind: Game
 
 	while humanoid.Health > 0 and zombie.Parent do
 		local now = os.clock()
+		-- The train carries it, but not the places it remembers.
+		local shift = Train.getShift()
+		if shift ~= lastShift then
+			local moved = shift - lastShift
+			lastShift = shift
+			if Train.isAboard(getFeet(humanoid, root)) then
+				goal += moved
+				progressPosition += moved
+				for i, point in points or {} do
+					(points :: { Vector3 })[i] = point + moved
+				end
+			end
+		end
 		local target, distance = getNearest(root.Position)
+		if target and distance > LEFT_BEHIND then
+			zombie:Destroy()
+			break
+		end
 		local offset = if target then flat(target.Position - root.Position) else Vector3.zero
 		local isClear = target ~= nil and isOpen(root.Position, target.Position)
 		local arrived = points ~= nil and index > #points
-		local reach = Config.StopDistance + (if arrived then EXTRA_REACH else 0)
+		local reach = Config.StopDistance + (if arrived and not isShutOut then EXTRA_REACH else 0)
 		if not target or (distance < reach and isClear) then
 			-- Too slow to walk, but enough to keep turning to the character.
 			move(if offset.Magnitude > 0.5 then offset.Unit * 0.001 else Vector3.zero)
@@ -350,6 +400,10 @@ local function run(zombie: Model, humanoid: Humanoid, root: BasePart, kind: Game
 				elseif isClear then
 					direction *= math.clamp((distance - Config.StopDistance + 0.5) / BRAKE_DISTANCE, 0.2, 1)
 				end
+			end
+			if isShutOut and arrived and offset.Magnitude > 0.5 then
+				direction = offset.Unit * 0.001 -- only looks at the character
+				progressTime = now
 			end
 			move(direction)
 

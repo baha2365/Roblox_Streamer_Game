@@ -161,6 +161,31 @@ return {
 		LostTime = 4, -- and also after this many seconds without a way to the owner
 	},
 
+	-- The train. All distances are studs, all speeds studs per second.
+	Train = {
+		FullSpeed = 40, -- the character walks at 14, the fast zombie runs at 24
+		SlowSpeed = 15,
+		BackSpeed = 15,
+		Acceleration = 5, -- speed it wins each second
+		Brake = 9, -- speed it loses each second when the driver stops it
+		Coast = 4, -- and when the fire is out
+		-- Fuel is counted in studs the train can still drive.
+		FuelMax = 3600,
+		StartFuel = 1500,
+		CoalDistance = 1200, -- how far one load of coal takes the train
+		WoodDistance = 600, -- and one load of wood
+		LowFuel = 500, -- below this, a warning is shown
+		-- How many loads of each the tender holds. It is filled up again whenever
+		-- the train stands at the station in the city.
+		Loads = 14,
+		DoorTime = 0.35, -- seconds a door takes to open or close
+		HitSpeed = 12, -- a zombie on the track dies when the train is this fast
+		-- With nobody alive on board or near for this many seconds, the train goes
+		-- back to the station, so nobody has to walk after it.
+		ReturnTime = 20,
+		ReturnDistance = 200,
+	},
+
 	-- The weapons every character starts with, in the order of the buttons. The
 	-- first one is in the hand. The keys are in ReplicatedStorage.Inputs.GunContext.
 	StartingWeapons = { "Pistol", "AK47", "Shotgun", "Knife" },

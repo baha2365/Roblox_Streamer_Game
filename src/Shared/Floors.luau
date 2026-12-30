@@ -19,9 +19,18 @@ export type Place = {
 	high: number,
 }
 
--- Buildings never move, so what is known about them is kept. entry is how far
+-- Buildings never move, so what is known about them is kept. Only the wagons of
+-- the train do; mover is the part that says where one is now. entry is how far
 -- below floor 1 the way in may begin.
-type Shape = { building: Model, count: number, height: number, half: Vector2, pivot: CFrame, entry: number }
+type Shape = {
+	building: Model,
+	count: number,
+	height: number,
+	half: Vector2,
+	pivot: CFrame,
+	mover: BasePart?,
+	entry: number,
+}
 local shapes: { [Model]: Shape }? = nil
 local solids: { Instance }? = nil
 local solidsAt = 0
@@ -47,6 +56,7 @@ local function getShapes(): { [Model]: Shape }
 					height = building:GetAttribute("FloorHeight"),
 					half = building:GetAttribute("HalfSize"),
 					pivot = building:GetPivot(),
+					mover = if building:GetAttribute("Wagon") then building.PrimaryPart else nil,
 					entry = building:GetAttribute("EntryDrop") or STEP,
 				}
 			end
@@ -54,6 +64,10 @@ local function getShapes(): { [Model]: Shape }
 		shapes = known
 	end
 	return known :: { [Model]: Shape }
+end
+
+local function getPivot(shape: Shape): CFrame
+	return if shape.mover then shape.mover.CFrame else shape.pivot
 end
 
 local Floors = {}
@@ -86,7 +100,7 @@ end
 function Floors.locate(feet: Vector3): Place
 	for building, shape in getShapes() do
 		local count, height, half = shape.count, shape.height, shape.half
-		local at = shape.pivot:PointToObjectSpace(feet)
+		local at = getPivot(shape):PointToObjectSpace(feet)
 		if math.abs(at.X) < half.X and math.abs(at.Z) < half.Y and at.Y > -3 and at.Y < count * height then
 			-- Half a stud of tolerance, because feet are never exactly on the floor.
 			local floor = math.clamp(math.floor((at.Y + 0.5) / height) + 1, 1, count)
@@ -118,7 +132,7 @@ end
 -- The height of the floor somebody at this place walks on.
 function Floors.getFloorY(place: Place): number?
 	local shape = place.building and getShapes()[place.building]
-	return if shape then shape.pivot.Y + (place.floor - 1) * shape.height else nil
+	return if shape then getPivot(shape).Y + (place.floor - 1) * shape.height else nil
 end
 
 -- Where somebody inside a building arrives when it takes the stairs to a floor,
@@ -141,7 +155,7 @@ function Floors.changesFloor(from: Place, points: { Vector3 }): boolean
 	for _, point in points do
 		if shape then
 			local height = shape.height
-			local y = point.Y - shape.pivot.Y
+			local y = point.Y - getPivot(shape).Y
 			if y < (from.low - 1) * height - (if from.low == 1 then shape.entry else STEP) or y > (from.high - 1) * height + STEP then
 				return true
 			end
@@ -198,6 +212,11 @@ function Floors.getSolids(): { Instance }
 					end
 				end
 			end
+		end
+		-- The doors of the train, and the copy of its walls (see Shared.Train)
+		local railway = workspace:FindFirstChild("Railway")
+		for _, solid in { workspace:FindFirstChild("TrainDoors"), railway and railway:FindFirstChild("Plan") } :: { any } do
+			table.insert(known :: { Instance }, solid)
 		end
 		solids = known
 		solidsAt = os.clock()

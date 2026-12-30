@@ -13,6 +13,7 @@ local Floors = require(Shared:WaitForChild("Floors"))
 local ClickToMove = require(script.Parent.ClickToMove)
 local GoAround = require(script.Parent.GoAround)
 local Surroundings = require(script.Parent.Surroundings)
+local TrainRide = require(script.Parent.TrainRide)
 local UseItems = require(script.Parent.UseItems)
 
 local CHOOSE_TIME = 0.25 -- seconds between choosing where to go
@@ -258,6 +259,10 @@ function BackAway.getThreat(): BasePart?
 end
 
 function BackAway.start()
+	TrainRide.onMoved(function(moved)
+		post = if post then post + moved else nil
+		aim = if aim then aim + moved else nil
+	end)
 	-- After ClickToMove and GoAround, so this has the last word.
 	RunService:BindToRenderStep("BackAway", Enum.RenderPriority.Character.Value + 3, step)
 end

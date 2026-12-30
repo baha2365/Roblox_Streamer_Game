@@ -12,7 +12,9 @@ local UserInputService = game:GetService("UserInputService")
 local Config = require(ReplicatedStorage.Shared.GameConfig).Movement
 local Floors = require(ReplicatedStorage.Shared.Floors)
 local PathRepair = require(ReplicatedStorage.Shared.PathRepair)
+local Train = require(ReplicatedStorage.Shared.Train)
 local Toast = require(script.Parent.Toast)
+local TrainRide = require(script.Parent.TrainRide)
 local WallCutaway = require(script.Parent.WallCutaway)
 local context = ReplicatedStorage:WaitForChild("Inputs"):WaitForChild("GameplayContext") :: InputContext
 
@@ -54,7 +56,9 @@ local searching = false -- a way is being looked for
 local orders = 0
 local enabled = true
 local requestId = 0 -- a newer click cancels older path requests
-local clickHandler: ((RaycastResult) -> boolean)? = nil
+local clickHandlers: { (RaycastResult) -> boolean } = {}
+local doorHandler: ((Vector3, { Vector3 }, number) -> boolean)? = nil
+local lastMarker: BasePart? = nil
 
 local function getBody(): (Humanoid?, BasePart?)
 	local character = player.Character
@@ -107,6 +111,7 @@ function ClickToMove.showMarker(position: Vector3, reachable: boolean)
 	marker.CanTouch = false
 	marker.CastShadow = false
 	marker.Parent = workspace
+	lastMarker = marker
 	local tween = TweenService:Create(
 		marker,
 		TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
@@ -158,7 +163,8 @@ local function isSameRoom(a: Vector3, b: Vector3): boolean
 end
 
 -- The invisible parts around furniture. Those in buildings never move, so they
--- are sorted by place: there are hundreds, and this is asked very often.
+-- are sorted by place: there are hundreds, and this is asked very often. Those
+-- of the train do; the ones in its plan are asked instead (see Shared.Train).
 local AREA = 16 -- studs
 local fixedBlockers: { [number]: { BasePart } } = {}
 local otherBlockers: { [BasePart]: boolean } = {}
@@ -170,7 +176,11 @@ end
 local function addBlocker(blocker: Instance)
 	if not blocker:IsA("BasePart") then
 		return
-	elseif not Floors.getBuildingOf(blocker) then
+	end
+	local building = Floors.getBuildingOf(blocker)
+	if Floors.isWagon(building) then
+		return
+	elseif not building and not blocker:FindFirstAncestor("Plan") then
 		otherBlockers[blocker] = true
 		return
 	end
@@ -207,6 +217,9 @@ end
 -- True if a point is on, or almost touching, a piece of furniture. The path's
 -- Costs keep routes off furniture, but not the end point, so check that here.
 function ClickToMove.isOnFurniture(point: Vector3): boolean
+	if Train.isAboard(point) then
+		point = Train.toPlan(point)
+	end
 	for blocker in otherBlockers do
 		if isOnBlocker(blocker, point) then
 			return true
@@ -339,9 +352,15 @@ function ClickToMove.getOrders(): number
 end
 
 -- Gets every click on the world before the character walks. If it returns true,
--- the click is dealt with.
-function ClickToMove.setClickHandler(handler: (RaycastResult) -> boolean)
-	clickHandler = handler
+-- the click is dealt with, and the handlers that came later don't get it.
+function ClickToMove.addClickHandler(handler: (RaycastResult) -> boolean)
+	table.insert(clickHandlers, handler)
+end
+
+-- Asked before every step of a walk, with the place of the body, the corners and
+-- the next one of them. While it returns true, the character waits.
+function ClickToMove.setDoorHandler(handler: (Vector3, { Vector3 }, number) -> boolean)
+	doorHandler = handler
 end
 
 -- Where the character touches the ground, or nil without a living character.
@@ -376,6 +395,27 @@ local function follow(
 	}
 end
 
+-- On board, ways are looked for in the plan of the train (see Shared.Train).
+-- Returns both places there, or nil for a way on the ground.
+local function getPlanned(feet: Vector3, position: Vector3): (Vector3?, Vector3?)
+	if Train.isAboard(feet) and Train.isAboard(position) then
+		return Train.toPlan(feet), Train.toPlan(position)
+	end
+	return nil, nil
+end
+
+local function fromPlan(points: { Vector3 }?): { Vector3 }?
+	for i, point in points or {} do
+		(points :: { Vector3 })[i] = Train.fromPlan(point)
+	end
+	return points
+end
+
+-- Nobody gets on or off while the train drives.
+local function isTooLate(feet: Vector3, position: Vector3): boolean
+	return Train.isMoving() and Train.isAboard(feet) ~= Train.isAboard(position)
+end
+
 -- Walks to the first of these places that can be reached, then calls onArrive.
 -- Any other walk or stop cancels that. Returns false if there is no way.
 function ClickToMove.walkToFirst(places: { Vector3 }, onArrive: () -> ()): boolean
@@ -387,9 +427,13 @@ function ClickToMove.walkToFirst(places: { Vector3 }, onArrive: () -> ()): boole
 		return false
 	end
 	for _, place in places do
-		local points = if isBelow(feet, place)
-			then nil
-			else computePath(widePath, feet, place, false) or computePath(tightPath, feet, place, false)
+		local from, to = getPlanned(feet, place)
+		local points = nil
+		if from and to then
+			points = fromPlan(computePath(widePath, from, to, false) or computePath(tightPath, from, to, false))
+		elseif not isBelow(feet, place) and not isTooLate(feet, place) then
+			points = computePath(widePath, feet, place, false) or computePath(tightPath, feet, place, false)
+		end
 		if id ~= requestId then
 			return true -- replaced by a newer click
 		end
@@ -421,7 +465,14 @@ function ClickToMove.walkTo(
 		return false, position
 	end
 	local points = nil
-	if stairs or not isBelow(feet, position) then
+	local from, to = getPlanned(feet, position)
+	if from and to then
+		points = findPath(widePath, from, to, id, false)
+		if not points and id == requestId then
+			points = findPath(tightPath, from, to, id, false)
+		end
+		points = fromPlan(points)
+	elseif (stairs or not isBelow(feet, position)) and not isTooLate(feet, position) then
 		points = findPath(widePath, feet, position, id, stairs)
 		if not points and id == requestId then
 			points = findPath(tightPath, feet, position, id, stairs)
@@ -446,6 +497,14 @@ local function step()
 	local humanoid, root = getBody()
 	if not humanoid or not root then
 		walk = nil
+		return
+	end
+
+	if doorHandler and doorHandler(root.Position, active.points, active.index) then
+		if walk == active then
+			ClickToMove.hold()
+			humanoid:Move(Vector3.zero)
+		end
 		return
 	end
 
@@ -499,8 +558,13 @@ local function onPointer(screenPosition: Vector2 | Vector3)
 	if not hit then
 		return
 	end
-	if clickHandler and clickHandler(hit) or not enabled then
-		return -- used an item, or build mode opened meanwhile
+	for _, handler in clickHandlers do
+		if handler(hit) then
+			return -- used an item
+		end
+	end
+	if not enabled then
+		return -- build mode opened meanwhile
 	end
 	if Floors.isStairs(hit.Instance) then
 		Toast.show(STAIRS_HINT)
@@ -509,6 +573,10 @@ local function onPointer(screenPosition: Vector2 | Vector3)
 	local feet = ClickToMove.getFeet()
 	-- A click on the train from outside means: get on.
 	local boarding = feet and Floors.getBoarding(feet, hit.Instance, hit.Position)
+	if feet and isTooLate(feet, boarding or hit.Position) then
+		Toast.show(if boarding then "I can't get on while the train is moving" else "The train has to stop first")
+		return
+	end
 	local reachable, destination = ClickToMove.walkTo(boarding or hit.Position + hit.Normal * 0.2)
 	ClickToMove.showMarker(if boarding then hit.Position else destination, reachable)
 	if not reachable and feet and isBelow(feet, hit.Position) then
@@ -516,7 +584,27 @@ local function onPointer(screenPosition: Vector2 | Vector3)
 	end
 end
 
+-- The train has carried the character on, so its way goes with it.
+local function onCarried(moved: Vector3)
+	if lastMarker and lastMarker.Parent then
+		lastMarker.CFrame += moved
+	end
+	local active = walk
+	if not active then
+		return
+	elseif not Train.isAboard(active.points[#active.points] + moved) then
+		if Train.isMoving() then
+			ClickToMove.stop() -- it was about to get off
+		end
+		return
+	end
+	for i, point in active.points do
+		active.points[i] = point + moved
+	end
+end
+
 function ClickToMove.start()
+	TrainRide.onMoved(onCarried)
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if not processed and input.UserInputType == Enum.UserInputType.MouseButton1 then
 			onPointer(input.Position)
