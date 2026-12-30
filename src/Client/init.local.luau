@@ -1,5 +1,6 @@
 --!strict
 -- Starts the client systems. Each one lives in its own module below this script.
+local AreaNames = require(script.AreaNames)
 local BackAway = require(script.BackAway)
 local BuildMode = require(script.BuildMode)
 local CameraController = require(script.CameraController)
@@ -35,6 +36,7 @@ FloorButtons.start()
 UseItems.start()
 TrainControls.start() -- after UseItems, so that a sitting character gets up first
 TrainView.start()
+AreaNames.start()
 Shooting.start()
 RangeCircle.start()
 HealthBar.start()

@@ -18,6 +18,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Areas = require(ReplicatedStorage.Shared.Areas)
 local Floors = require(ReplicatedStorage.Shared.Floors)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Train = require(ReplicatedStorage.Shared.Train)
@@ -465,12 +466,17 @@ local function returnHome()
 	train:SetAttribute("Throttle", 0)
 end
 
+-- Also true for somebody who looks around in the area where the train waits.
 local function isAnybodyNear(): boolean
+	local here = Areas.get(root.Position)
 	for _, player in Players:GetPlayers() do
 		local _, _, body = getBody(player)
 		if body then
 			local x = body.Position.X - root.Position.X
 			local away = math.max(x - FRONT, BACK - x, 0)
+			if here ~= "City" and Areas.get(body.Position) == here then
+				return true
+			end
 			if Vector2.new(away, body.Position.Z - root.Position.Z).Magnitude < Config.ReturnDistance then
 				return true
 			end

@@ -21,6 +21,14 @@ export type ZombieType = {
 	MoveAnimationSpeed: number,
 	IdleAnimation: string,
 }
+export type Area = {
+	Label: string,
+	Hint: string,
+	MinX: number,
+	MaxX: number,
+	StationX: number,
+	Zombies: { Asleep: number, MaxAlive: number, SpawnInterval: number },
+}
 export type Item = {
 	Label: string,
 	Motion: string,
@@ -61,8 +69,25 @@ return {
 
 		-- The camera's focus point can't leave this area (X and Z).
 		BoundsMin = Vector2.new(-242, -132),
-		BoundsMax = Vector2.new(242, 190), -- the railway is at Z = 160
+		BoundsMax = Vector2.new(242, 290), -- the railway is at Z = 160
 	},
+
+	-- The places along the railway after the city, under a name for the scripts.
+	--   Label, Hint: what the message says when a player gets there
+	--   MinX, MaxX: from where to where along the railway
+	--   StationX: the middle of the platform
+	--   Zombies: like the same names in Zombies below, which are for the city
+	-- To make another one, see ServerStorage.RuralBuilder.
+	Areas = {
+		Rural = {
+			Label = "Greenfield",
+			Hint = "Quiet farmland, with fewer zombies",
+			MinX = 1480,
+			MaxX = 2120,
+			StationX = 1740,
+			Zombies = { Asleep = 4, MaxAlive = 2, SpawnInterval = 12 },
+		},
+	} :: { [string]: Area },
 
 	Movement = {
 		AgentRadius = 2,

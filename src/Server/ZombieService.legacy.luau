@@ -6,12 +6,15 @@
 -- Workspace.ZombieSleepSpots), and carry the attribute "Asleep". One that is hurt
 -- wakes up and fights. At night all of them are awake.
 -- Living zombies carry the "Zombie" tag; ShootingService looks for that.
+-- Each area of the map (GameConfig.Areas) has its own number of zombies, and gets
+-- them only while a player is there.
 local CollectionService = game:GetService("CollectionService")
 local PathfindingService = game:GetService("PathfindingService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
+local Areas = require(ReplicatedStorage.Shared.Areas)
 local DayCycle = require(ReplicatedStorage.Shared.DayCycle)
 local Floors = require(ReplicatedStorage.Shared.Floors)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
@@ -65,9 +68,24 @@ local folder = Instance.new("Folder")
 folder.Name = "Zombies"
 folder.Parent = workspace
 
-local alive = 0
-local aliveOf: { [string]: number } = {} -- the same for each kind
-local owed: { [string]: number } = {} -- grows by the Share with each new zombie; at 1 that kind is due
+-- What is going on in one area.
+type AreaState = {
+	name: string,
+	limits: { Asleep: number, MaxAlive: number, SpawnInterval: number },
+	alive: number,
+	aliveOf: { [string]: number }, -- the same for each kind
+	owed: { [string]: number }, -- grows by the Share with each new zombie; at 1 that kind is due
+	killDebt: number, -- seconds of sleep still to be waited for, from those killed by day
+	lastSpawn: number,
+}
+local states: { AreaState } = {}
+local function addArea(name: string, limits: { Asleep: number, MaxAlive: number, SpawnInterval: number })
+	table.insert(states, { name = name, limits = limits, alive = 0, aliveOf = {}, owed = {}, killDebt = 0, lastSpawn = -math.huge })
+end
+addArea("City", Config)
+for name, area in GameConfig.Areas do
+	addArea(name, area.Zombies)
+end
 
 local function createPath(radius: number): Path
 	return PathfindingService:CreatePath({
@@ -604,11 +622,11 @@ local function onDied(zombie: Model, root: BasePart)
 	task.delay(BODY_TIME, zombie.Destroy, zombie)
 end
 
-local function pickSpawn(): BasePart?
+local function pickSpawn(area: string): BasePart?
 	local good, farthest, best = {}, nil :: BasePart?, 0
 	local nearestFar, least = nil :: BasePart?, math.huge
 	for _, part in spawns:GetChildren() do
-		if part:IsA("BasePart") then
+		if part:IsA("BasePart") and Areas.get(part.Position) == area then
 			local _, distance = getNearest(part.Position)
 			if distance >= Config.MinSpawnDistance then
 				if distance <= Config.MaxSpawnDistance then
@@ -627,18 +645,18 @@ local function pickSpawn(): BasePart?
 end
 
 -- A free place for one that sleeps.
-local function pickSleepSpot(isFirst: boolean): BasePart?
+local function pickSleepSpot(area: AreaState, isFirst: boolean): BasePart?
 	local insideCount = 0
 	for _, zombie in CollectionService:GetTagged("Zombie") do
-		if zombie:GetAttribute("Inside") then
+		if zombie:GetAttribute("Inside") and zombie:GetAttribute("Area") == area.name then
 			insideCount += 1
 		end
 	end
-	local wantsInside = insideCount < math.floor(Config.Asleep * Config.AsleepInside + 0.5)
+	local wantsInside = insideCount < math.floor(area.limits.Asleep * Config.AsleepInside + 0.5)
 	local good, other = {}, {}
 	for _, group in { sleepSpots, spawns } do
 		for _, part in group:GetChildren() do
-			if not part:IsA("BasePart") then
+			if not part:IsA("BasePart") or Areas.get(part.Position) ~= area.name then
 				continue
 			end
 			local _, distance = getNearest(part.Position)
@@ -659,10 +677,11 @@ local function pickSleepSpot(isFirst: boolean): BasePart?
 	return if #list > 0 then list[math.random(#list)] else nil
 end
 
--- A kind that has less than its share of the zombies on the map, or of the ones
+-- A kind that has less than its share of the zombies in the area, or of the ones
 -- that came lately, or else the regular one. Only counting the map isn't enough:
 -- a player who kills quickly never has 4 zombies around, so 1 of 4 never came.
-local function pickKind(limit: number): string
+local function pickKind(area: AreaState, limit: number): string
+	local aliveOf, owed = area.aliveOf, area.owed
 	local rest = "Zombie"
 	local picked = nil :: string?
 	for name, kind in Config.Types do
@@ -675,7 +694,7 @@ local function pickKind(limit: number): string
 		local most = math.max(1, math.floor(limit * share + 0.001))
 		owed[name] = math.min((owed[name] or 0) + share, 1 + share)
 		local isDue = owed[name] > 0.999 and count < most
-		if not picked and (isDue or count < math.floor((alive + 1) * share + 0.001)) then
+		if not picked and (isDue or count < math.floor((area.alive + 1) * share + 0.001)) then
 			picked = name
 			owed[name] = math.max(owed[name] - 1, 0)
 		end
@@ -683,11 +702,8 @@ local function pickKind(limit: number): string
 	return picked or rest
 end
 
--- Seconds of sleep that are still to be waited for, from those killed by day.
-local killDebt = 0
-
-local function spawnZombie(place: BasePart, isAsleep: boolean)
-	local name = pickKind(if isAsleep then Config.Asleep else Config.MaxAlive)
+local function spawnZombie(area: AreaState, place: BasePart, isAsleep: boolean)
+	local name = pickKind(area, if isAsleep then area.limits.Asleep else area.limits.MaxAlive)
 	local kind = Config.Types[name]
 	local zombie = templates[name]:Clone() :: Model
 	local humanoid = zombie:FindFirstChildOfClass("Humanoid") :: Humanoid
@@ -708,15 +724,16 @@ local function spawnZombie(place: BasePart, isAsleep: boolean)
 	local goal = CFrame.lookAlong(ground + Vector3.new(0, height + 0.1, 0), look)
 	zombie:PivotTo(goal * root.CFrame:ToObjectSpace(zombie:GetPivot()))
 
-	alive += 1
-	aliveOf[name] = (aliveOf[name] or 0) + 1
+	zombie:SetAttribute("Area", area.name)
+	area.alive += 1
+	area.aliveOf[name] = (area.aliveOf[name] or 0) + 1
 	zombie.Destroying:Once(function()
-		alive -= 1
-		aliveOf[name] -= 1
+		area.alive -= 1
+		area.aliveOf[name] -= 1
 	end)
 	humanoid.Died:Once(function()
 		if not DayCycle.isNight() then
-			killDebt += Config.SleeperReturnTime
+			area.killDebt += Config.SleeperReturnTime
 		end
 		onDied(zombie, root)
 	end)
@@ -732,46 +749,60 @@ end
 
 -- By day: brings those that sleep. The first ones are there from the start.
 local isFirstDay = true
-local function fillSleepers(deltaTime: number)
-	killDebt = math.max(killDebt - deltaTime, 0)
-	local wanted = Config.Asleep - math.ceil(killDebt / Config.SleeperReturnTime)
-	for _ = 1, if isFirstDay then wanted - alive else math.min(wanted - alive, 1) do
-		local spot = pickSleepSpot(isFirstDay)
+local function fillSleepers(area: AreaState)
+	local missing = area.limits.Asleep - math.ceil(area.killDebt / Config.SleeperReturnTime) - area.alive
+	for _ = 1, if isFirstDay then missing else math.min(missing, 1) do
+		local spot = pickSleepSpot(area, isFirstDay)
 		if not spot then
 			break
 		end
-		spawnZombie(spot, true)
+		spawnZombie(area, spot, true)
 	end
-	isFirstDay = false
+end
+
+local function isAnybodyIn(area: AreaState): boolean
+	for _, root in getTargets() do
+		if Areas.get(root.Position) == area.name then
+			return true
+		end
+	end
+	return false
 end
 
 local playingSince: number? = nil
-local lastSpawn = -math.huge
 local lastLoop = os.clock()
 while true do
 	local now = os.clock()
 	local deltaTime = now - lastLoop
 	lastLoop = now
-	if #getTargets() == 0 then
-		playingSince = nil
-	elseif not DayCycle.isNight() then
-		playingSince = playingSince or now
-		fillSleepers(deltaTime)
-	else
-		isFirstDay = false
-		killDebt = 0
-		playingSince = playingSince or now
-		if
-			alive < Config.MaxAlive
-			and now - playingSince >= Config.FirstSpawnDelay
-			and now - lastSpawn >= Config.SpawnInterval
+	local isNight = DayCycle.isNight()
+	local isPlaying = #getTargets() > 0
+	playingSince = if isPlaying then playingSince or now else nil
+	for _, area in states do
+		if isNight then
+			area.killDebt = 0
+		elseif isPlaying then
+			area.killDebt = math.max(area.killDebt - deltaTime, 0)
+		end
+		if not isAnybodyIn(area) then
+			continue
+		end
+		if not isNight then
+			fillSleepers(area)
+		elseif
+			area.alive < area.limits.MaxAlive
+			and now - (playingSince or now) >= Config.FirstSpawnDelay
+			and now - area.lastSpawn >= area.limits.SpawnInterval
 		then
-			lastSpawn = now
-			local place = pickSpawn()
+			area.lastSpawn = now
+			local place = pickSpawn(area.name)
 			if place then
-				spawnZombie(place, false)
+				spawnZombie(area, place, false)
 			end
 		end
+	end
+	if isPlaying then
+		isFirstDay = false
 	end
 	task.wait(0.5)
 end

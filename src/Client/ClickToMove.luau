@@ -195,7 +195,10 @@ local function addBlocker(blocker: Instance)
 	for _, area in areas do
 		local list = fixedBlockers[area] or {}
 		fixedBlockers[area] = list
-		table.insert(list, blocker)
+		-- Buildings far away are taken out of the game and come back later.
+		if not table.find(list, blocker) then
+			table.insert(list, blocker)
+		end
 	end
 end
 CollectionService:GetInstanceAddedSignal("NavBlocker"):Connect(addBlocker)
