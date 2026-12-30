@@ -3,15 +3,14 @@
 -- point, rotate and zoom move the camera around it. It follows the character
 -- until the player pans, and follows again after CameraCenter (F).
 -- It tilts from straight down to level. The flatter it looks, the closer it
--- comes, and it stays in front of buildings, so the horizon is in view.
+-- comes. Nothing pushes it: what stands in front of the character fades (see
+-- SeeThrough and, for buildings, FloorView).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.GameConfig).Camera
-local Floors = require(ReplicatedStorage.Shared.Floors)
-local FloorView = require(script.Parent.FloorView)
 local SeeThrough = require(script.Parent.SeeThrough)
 local TrainRide = require(script.Parent.TrainRide)
 local context = ReplicatedStorage:WaitForChild("Inputs"):WaitForChild("GameplayContext")
@@ -22,8 +21,6 @@ local orbitAction = context:WaitForChild("CameraOrbitHold")
 local grabAction = context:WaitForChild("CameraGrabHold")
 local centerAction = context:WaitForChild("CameraCenter")
 
-local WALL_GAP = 1.5 -- studs the camera keeps from a building
-local LEAST_ROOM = 8 -- with less room than this, the building opens instead (see FloorView)
 local LEAST_SLOPE = 0.35 -- keeps dragging the ground slow in a flat view
 
 local player = Players.LocalPlayer
@@ -42,7 +39,6 @@ local following = true
 local hasFocus = false
 local touchPanEnabled = true
 local lastPointer = Vector2.zero
-local room = 1 -- the share of the distance that no building takes away
 local seenDistance = Config.StartDistance -- studs from the focus to the camera
 local fieldOfView = Config.FieldOfView
 
@@ -120,22 +116,6 @@ local function getLowness(): number
 	return 1 - share * share * (3 - 2 * share)
 end
 
--- The share of the way from the focus to the camera before the first building.
-local function findRoom(focus: Vector3, position: Vector3): number
-	local here = Floors.locate(focus).building
-	local least = LEAST_ROOM / math.max((position - focus).Magnitude, 0.1)
-	local nearest = 1
-	for _, building in Floors.getBuildings() do
-		-- On board, the whole train is open.
-		local isOpen = building == here or (Floors.isWagon(here) and Floors.isWagon(building))
-		local enter = if isOpen then nil else FloorView.getCrossing(building, focus, position, WALL_GAP)
-		if enter and enter > least then
-			nearest = math.min(nearest, enter)
-		end
-	end
-	return nearest
-end
-
 local function update(dt: number)
 	local camera = workspace.CurrentCamera
 	camera.CameraType = Enum.CameraType.Scriptable
@@ -164,14 +144,7 @@ local function update(dt: number)
 	local lowness = getLowness()
 	local center = current.focus + Vector3.new(0, Config.LevelLift * lowness, 0)
 	local view = CFrame.new(center) * CFrame.Angles(0, current.yaw, 0) * CFrame.Angles(-current.pitch, 0, 0)
-	local distance = current.distance * (1 + (Config.LevelZoom - 1) * lowness)
-	local newRoom = 1
-	if lowness > 0 then
-		newRoom = 1 + (findRoom(center, view * Vector3.new(0, 0, distance)) - 1) * math.min(lowness * 3, 1)
-	end
-	-- Closer at once, or it would be inside the building, but back smoothly.
-	room = if newRoom < room then newRoom else room + (newRoom - room) * alpha * 0.5
-	seenDistance = distance * room
+	seenDistance = current.distance * (1 + (Config.LevelZoom - 1) * lowness)
 	fieldOfView = Config.FieldOfView + (Config.LevelFieldOfView - Config.FieldOfView) * lowness
 
 	camera.FieldOfView = fieldOfView

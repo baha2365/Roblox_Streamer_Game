@@ -1,12 +1,13 @@
 --!strict
 -- Hides the upper part of walls that stand between the camera and the rooms,
 -- so you can always see inside. Only this player's view changes: the walls
--- stay solid for characters and pathfinding.
+-- stay solid for characters and pathfinding, and keep the sun out.
 local CollectionService = game:GetService("CollectionService")
 local RunService = game:GetService("RunService")
 
 local Floors = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Floors"))
 local FloorView = require(script.Parent.FloorView)
+local SunBlocker = require(script.Parent.SunBlocker)
 
 local WALL_TAG = "CutawayWall"
 local UPPER_TAG = "WallUpper"
@@ -36,6 +37,9 @@ local function setCut(wall: Instance, cut: boolean)
 			part.CastShadow = not cut and part.LocalTransparencyModifier < 1 and not part:HasTag("NoShadow") -- see FloorView
 			hiddenParts[part] = if cut then true else nil
 		end
+	end
+	if wall:GetAttribute("Outward") then
+		SunBlocker.setWall(wall, cut)
 	end
 end
 
@@ -97,6 +101,7 @@ function WallCutaway.start()
 	CollectionService:GetInstanceRemovedSignal(WALL_TAG):Connect(function(wall)
 		isCut[wall] = nil
 		fixedWalls[wall] = nil
+		SunBlocker.forgetWall(wall)
 		for part in hiddenParts do
 			if not part:IsDescendantOf(workspace) then
 				hiddenParts[part] = nil

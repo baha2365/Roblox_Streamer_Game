@@ -1,7 +1,7 @@
 --!strict
 -- In a flat view, fades lamps, trees, cars and other things on the streets that
--- stand between the camera and what it looks at. Buildings are not its business
--- (see CameraController and FloorView).
+-- stand between the camera and what it looks at. FloorView does the same
+-- for buildings.
 local FADED = 0.85 -- how transparent they become
 local SPEED = 10 -- higher fades faster
 local WIDTH, HEIGHT = 3, 5.5 -- studs that are kept free around the line of sight
