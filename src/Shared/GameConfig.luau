@@ -90,13 +90,16 @@ return {
 	--   StationX: the middle of the platform
 	--   Zombies: like the same names in Zombies below, which are for the city
 	-- To make another one, see ServerStorage.RuralBuilder.
+	-- How far Greenfield is from the city: 40 studs are one second by train. To move
+	-- it, change its three X by the same number, then run TrainBuilder.buildCountry(),
+	-- RuralBuilder.build() and SleepSpotBuilder.build("Rural") in Studio.
 	Areas = {
 		Rural = {
 			Label = "Greenfield",
 			Hint = "Quiet farmland, with fewer zombies",
-			MinX = 1480,
-			MaxX = 2120,
-			StationX = 1740,
+			MinX = 8680,
+			MaxX = 9320,
+			StationX = 8940,
 			Zombies = { Asleep = 4, MaxAlive = 2, SpawnInterval = 12 },
 		},
 	} :: { [string]: Area },
