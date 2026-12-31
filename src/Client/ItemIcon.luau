@@ -1,6 +1,10 @@
 --!strict
 -- Draws a thing from the backpack in a ViewportFrame. Long things, such as guns,
 -- stand upright in a tall frame, lie in a wide one and go across a square one.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local ToolShape = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ToolShape"))
+
 local FIELD_OF_VIEW = 25
 local LONG = 1.7 -- longer than this times its width counts as a long thing
 local MARGIN = 1.08
@@ -57,8 +61,8 @@ function ItemIcon.draw(frame: ViewportFrame, tool: Tool): Icon?
 	ItemIcon.clear(frame)
 	local model = Instance.new("Model")
 	local parts: { BasePart } = {}
-	local handle = tool:FindFirstChild("Handle") :: BasePart?
-	local can = tool:FindFirstChild("Can") -- without its spoon, which lies elsewhere
+	local can = tool:FindFirstChild("Can") :: BasePart? -- without its spoon, which lies elsewhere
+	local origin = if can then ToolShape.getOffset(tool, can) else CFrame.identity
 	for _, part in tool:GetDescendants() do
 		if not part:IsA("BasePart") or part.Transparency >= 1 then
 			continue
@@ -71,8 +75,7 @@ function ItemIcon.draw(frame: ViewportFrame, tool: Tool): Icon?
 				child:Destroy()
 			end
 		end
-		local origin = (if can then can else handle) :: BasePart?
-		clone.CFrame = if origin then origin.CFrame:ToObjectSpace(part.CFrame) else part.CFrame
+		clone.CFrame = origin:ToObjectSpace(ToolShape.getOffset(tool, part))
 		clone.Anchored = true
 		clone.Parent = model
 		table.insert(parts, clone)

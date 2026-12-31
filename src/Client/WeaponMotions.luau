@@ -13,7 +13,7 @@ local RunService = game:GetService("RunService")
 local WornPlaces = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("WornPlaces"))
 
 local SHOULDER = 0.89 -- positions are for a body with shoulders this far out
-local FADE_TIME = 0.3 -- for the arm to go back to the animation
+local FADE_TIME = 0.15 -- for the arm to go back to the animation
 local LONGEST_WAIT = 1.5 -- seconds for the Tool to arrive in the hand or to leave it
 
 -- Where the hand goes, seen from the right shoulder, and what it goes around
@@ -239,7 +239,7 @@ local function pose(character: Model, motion: Motion)
 	motion.target.Position = motion.shoulder + at * motion.scale
 	motion.control.Weight = motion.weight
 	-- Smoothly, also from one motion to the next
-	motion.turn += (turn * motion.way.turn - motion.turn) * 0.2
+	motion.turn += (turn * motion.way.turn - motion.turn) * 0.4
 	if motion.waist then
 		motion.waist.Transform = CFrame.Angles(0, -motion.turn, 0) * motion.waist.Transform
 	end

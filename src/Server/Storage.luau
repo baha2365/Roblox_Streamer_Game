@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.GameConfig).Backpack
 local Inventory = require(Shared.Inventory)
+local ToolShape = require(Shared.ToolShape)
 
 local Storage = {}
 
@@ -32,6 +33,8 @@ function Storage.give(player: Player, tool: Tool, holder: Instance?): boolean
 	if not item or not backpack then
 		return false
 	end
+
+	ToolShape.remember(tool)
 
 	-- First to things of the same kind
 	for _, slot in Inventory.SLOTS do

@@ -250,9 +250,9 @@ return {
 	-- How long the character needs to take a weapon out of the backpack and to put it
 	-- back, in seconds. It can't shoot meanwhile. Switching is all three together.
 	WeaponMotion = {
-		ReachTime = 0.45, -- the hand goes to the weapon
-		PullTime = 0.6, -- the weapon comes to the front
-		PutTime = 0.65, -- the weapon goes to its place
+		ReachTime = 0.2, -- the hand goes to the weapon
+		PullTime = 0.25, -- the weapon comes to the front
+		PutTime = 0.25, -- the weapon goes to its place
 	},
 
 	-- One entry per weapon, under the name of its Tool in ServerStorage.Weapons.

@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
 local Inventory = require(ReplicatedStorage.Shared.Inventory)
+local ToolShape = require(ReplicatedStorage.Shared.ToolShape)
 local WornPlaces = require(ReplicatedStorage.Shared.WornPlaces)
 local Storage = require(script.Parent.Storage)
 local MoveItem = ReplicatedStorage.Remotes.MoveItem
@@ -80,16 +81,15 @@ end
 
 -- A copy of a Tool that only shows how it looks, with its middle at the place.
 local function addCopy(model: Model, body: BasePart, tool: Tool, place: string): Model?
-	local handle = tool:FindFirstChild("Handle") :: BasePart?
 	local inside = WornPlaces.getHandle(body, place, tool)
-	if not handle or not inside then
+	if not inside then
 		return nil
 	end
 	local copy = Instance.new("Model")
 	copy.Name = tool.Name .. "Copy"
 	for _, part in tool:GetDescendants() do
 		if part:IsA("BasePart") then
-			local inBody = inside * handle.CFrame:ToObjectSpace(part.CFrame)
+			local inBody = inside * ToolShape.getOffset(tool, part)
 			local clone = part:Clone()
 			for _, child in clone:GetChildren() do
 				if not child:IsA("SurfaceAppearance") and not child:IsA("DataModelMesh") then
