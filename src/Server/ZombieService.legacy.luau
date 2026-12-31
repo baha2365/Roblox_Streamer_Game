@@ -92,7 +92,8 @@ local function createPath(radius: number): Path
 		AgentRadius = radius,
 		AgentHeight = Movement.AgentHeight,
 		AgentCanJump = false,
-		Costs = { Furniture = math.huge, TrainDoor = math.huge }, -- closed doors
+		-- Closed doors, and the wagon where a survivor works
+		Costs = { Furniture = math.huge, TrainDoor = math.huge, SafeCar = math.huge },
 		WaypointSpacing = math.huge, -- only corners
 	})
 end
@@ -308,12 +309,14 @@ local function run(zombie: Model, humanoid: Humanoid, root: BasePart, kind: Game
 		goal = to
 		local from = getFeet(humanoid, root)
 		local isAboard, isTargetAboard = Train.isAboard(from), Train.isAboard(to)
+		local targetFeet = to
 		-- On board, ways are looked for in the plan of the train (see Shared.Train).
 		local isPlanned = isAboard and isTargetAboard
 		if isPlanned then
 			from, to = Train.toPlan(from), Train.toPlan(to)
 		end
-		local isShut = isAboard ~= isTargetAboard and (Train.isMoving() or not Train.isAnyDoorOpen())
+		-- Nobody gets into the wagon where a survivor works, even if its doors are open.
+		local isShut = isAboard ~= isTargetAboard and (Train.isMoving() or not Train.isAnyDoorOpen() or Train.isInSafeCar(targetFeet))
 		isShutOut = isShut and isTargetAboard
 		local route: { Vector3 }? = nil
 		if isShutOut then
@@ -324,7 +327,7 @@ local function run(zombie: Model, humanoid: Humanoid, root: BasePart, kind: Game
 			if not Train.isMoving() then
 				route = computePath(widePath, from, to)
 			end
-		elseif not isShut then
+		elseif not isShut and not Train.isInSafeCar(targetFeet) then
 			route = findRoute(from, to)
 		end
 		-- With no way there, it walks straight on.
@@ -740,6 +743,11 @@ local function spawnZombie(area: AreaState, place: BasePart, isAsleep: boolean)
 	if isAsleep then
 		zombie:SetAttribute("Asleep", true)
 		zombie:SetAttribute("Inside", place:GetAttribute("Inside"))
+	end
+	for _, part in zombie:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.CollisionGroup = "Zombie" -- see Server.StoryService
+		end
 	end
 	zombie:AddTag("Zombie")
 	zombie.Parent = folder

@@ -263,7 +263,7 @@ function FloorView.update()
 	end
 
 	local bodies: { Model } = {}
-	for _, tag in { "Zombie", "DeadZombie", "Dog" } do
+	for _, tag in { "Zombie", "DeadZombie", "Dog", "Survivor" } do
 		for _, body in CollectionService:GetTagged(tag) do
 			table.insert(bodies, body :: Model)
 		end

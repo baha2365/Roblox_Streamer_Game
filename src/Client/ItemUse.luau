@@ -12,6 +12,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local Inventory = require(Shared:WaitForChild("Inventory"))
 local ItemNeeds = require(Shared:WaitForChild("ItemNeeds"))
+local Story = require(Shared:WaitForChild("Story"))
 local Ammo = require(Shared:WaitForChild("Ammo"))
 local AmmoPanel = require(script.Parent.AmmoPanel)
 local FlashlightPanel = require(script.Parent.FlashlightPanel)
@@ -47,7 +48,7 @@ function ItemUse.use(name: string, slot: string?)
 		return
 	end
 	if GameConfig.Backpack.Items[name].Kind == "Wood" then
-		Toast.show("Store it in the train, in the wagon behind the engine")
+		Toast.show(if Story.hasReached("Repair") then "Store it in the train, in the wagon behind the engine" else "I can't use that now")
 		return
 	elseif GameConfig.Backpack.Items[name].Kind == "Bullets" then
 		if AmmoPanel.fits(name) then

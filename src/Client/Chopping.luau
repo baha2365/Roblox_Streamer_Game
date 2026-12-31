@@ -21,6 +21,7 @@ local RoundButtons = require(script.Parent.RoundButtons)
 local Toast = require(script.Parent.Toast)
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("GameConfig")).Trees
+local Story = require(Shared:WaitForChild("Story"))
 local Work = require(Shared:WaitForChild("Work"))
 
 local STAND = 2.8 -- studs from the bark to where the character stands
@@ -163,7 +164,7 @@ end
 local function gather(id: number, pile: Model)
 	local isAll = work(id, "Gather", pile, PILE_STAND, PILE_NEAR)
 	if isAll == false then
-		Toast.show("There is no room for more wood. The train can store it")
+		Toast.show(if Story.hasReached("Repair") then "There is no room for more wood. The train can store it" else "There is no room for more wood")
 	end
 end
 

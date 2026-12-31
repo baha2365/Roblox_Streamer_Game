@@ -1,7 +1,8 @@
 --!strict
 -- Shows how characters lift wood from the ground onto the backpack ("Gather") and
 -- throw it from there into the tender of the train ("Store"), one log at a time and
--- with both hands. The server says when a log starts (Server.TreeService and
+-- with both hands. "Clear" is like "Gather", but throws a piece of rubble behind them,
+-- -- also with both hands. The server says when a log starts (Server.TreeService and
 -- Server.TrainService); the times are in GameConfig.Trees.
 --
 -- The hands follow points in front of the body (inverse kinematics), like in
@@ -41,6 +42,7 @@ type Motion = {
 	ground: Vector3?, -- the wood on the ground
 	box: BasePart?, -- where it is thrown
 	log: BasePart?,
+	look: { color: Color3, material: Enum.Material }?, -- of rubble, which is no log
 }
 local motions: { [Model]: Motion } = {}
 
@@ -124,6 +126,7 @@ local function create(character: Model): Motion?
 		ground = nil,
 		box = nil,
 		log = nil,
+		look = nil,
 	}
 end
 
@@ -153,7 +156,19 @@ local function placeLog(character: Model, motion: Motion, position: Vector3, tur
 		if FloorView.isBodyHidden(character) then
 			return
 		end
-		log = ReplicatedStorage:WaitForChild("WoodLog"):Clone() :: BasePart
+		if motion.look then
+			local piece = Instance.new("Part")
+			piece.Size = Vector3.new(0.9, 0.8, 1.9)
+			piece.Color = motion.look.color
+			piece.Material = motion.look.material
+			piece.Anchored = true
+			piece.CanCollide = false
+			piece.CanQuery = false
+			piece.CanTouch = false
+			log = piece
+		else
+			log = ReplicatedStorage:WaitForChild("WoodLog"):Clone() :: BasePart
+		end
 		motion.log = log
 		;(log :: BasePart).Parent = workspace
 	end
@@ -206,7 +221,7 @@ end
 local function pose(character: Model, motion: Motion, deltaTime: number)
 	local x = (os.clock() - motion.start) / motion.length
 	local at, lean
-	if motion.kind == "Gather" then
+	if motion.kind ~= "Store" then
 		at, lean = poseGather(character, motion, x)
 	else
 		at, lean = poseStore(character, motion, x)
@@ -260,7 +275,8 @@ local function onMotion(character: Model?, kind: string, target: Instance?, grou
 	dropLog(motion)
 	motion.kind = kind
 	motion.start = os.clock()
-	motion.length = if kind == "Gather" then Config.GatherTime else Config.StoreTime
+	motion.length = if kind == "Store" then Config.StoreTime else Config.GatherTime
+	motion.look = if kind == "Clear" and target and target:IsA("BasePart") then { color = target.Color, material = target.Material } else nil
 	motion.from = motion.hands
 	motion.ground = ground
 	motion.box = if target and target:IsA("BasePart") then target else nil

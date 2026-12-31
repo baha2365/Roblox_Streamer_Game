@@ -13,6 +13,10 @@
 --   ("Throttle", -1..2)  ("Door", door, open, passing)  ("Take", "Coal" or "Wood")
 --   ("Feed")  ("PutBack")  ("Store"): the wood on the backpack goes into the tender
 -- and get back if it worked, and if not, why.
+--
+-- At the start of the game the train is broken: it drives only when the story is that
+-- far (see Shared.Story). A survivor who gets on opens the doors with the event
+-- Server.OpenTrainDoor: (door, root part of the body).
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -22,6 +26,7 @@ local Areas = require(ReplicatedStorage.Shared.Areas)
 local Floors = require(ReplicatedStorage.Shared.Floors)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Inventory = require(ReplicatedStorage.Shared.Inventory)
+local Story = require(ReplicatedStorage.Shared.Story)
 local Train = require(ReplicatedStorage.Shared.Train)
 local Work = require(ReplicatedStorage.Shared.Work)
 local Hands = require(script.Parent.Hands)
@@ -53,7 +58,7 @@ local stock = { Coal = Config.Loads, Wood = math.min(Config.StartWood, Config.Lo
 type Load = { kind: string, model: Model, token: Hands.Token, connections: { RBXScriptConnection } }
 local loads: { [Player]: Load } = {}
 local storing: { [Player]: boolean } = {}
-type Passing = { player: Player, since: number, throughSince: number? }
+type Passing = { getRoot: () -> BasePart?, since: number, throughSince: number? }
 local passing: { [BasePart]: Passing } = {}
 
 local function flat(v: Vector3): Vector3
@@ -90,7 +95,7 @@ end
 -- True if somebody stands in the doorway, where a closing door would catch them.
 local function isInDoorway(door: BasePart): boolean
 	local bodies: { Instance } = {}
-	for _, tag in { "Zombie", "Dog" } do
+	for _, tag in { "Zombie", "Dog", "Survivor" } do
 		for _, body in CollectionService:GetTagged(tag) do
 			table.insert(bodies, body)
 		end
@@ -124,7 +129,13 @@ local function useDoor(player: Player, door: any, open: any, isPassing: any): (b
 			return false, "Not while the train is moving"
 		end
 		if isPassing == true and not door:GetAttribute("Open") then
-			passing[door] = { player = player, since = os.clock() }
+			passing[door] = {
+				getRoot = function()
+					local _, _, root = getBody(player)
+					return root
+				end,
+				since = os.clock(),
+			}
 		end
 		setOpen(door, true)
 	else
@@ -140,7 +151,7 @@ end
 local function closeBehind()
 	local now = os.clock()
 	for door, pass in passing do
-		local _, _, body = getBody(pass.player)
+		local body = pass.getRoot()
 		local isThrough = not body or flat(body.Position - door.Position).Magnitude > PASSED
 		if not isThrough then
 			pass.throughSince = nil
@@ -294,6 +305,8 @@ local function take(player: Player, kind: any): (boolean, string?)
 	local character, humanoid, body = getBody(player)
 	if not character or not humanoid or not body or (kind ~= "Coal" and kind ~= "Wood") then
 		return false, nil
+	elseif not Story.hasReached("Repair") then
+		return false, nil
 	elseif loads[player] then
 		return false, "I already carry something"
 	elseif character:GetAttribute("Action") then
@@ -412,7 +425,7 @@ end
 
 local function store(player: Player): (boolean, string?)
 	local character, _, body = getBody(player)
-	if not character or not body or storing[player] or character:GetAttribute("Action") then
+	if not character or not body or storing[player] or character:GetAttribute("Action") or not Story.hasReached("Repair") then
 		return false, nil
 	elseif loads[player] then
 		return false, "My hands are full"
@@ -439,6 +452,8 @@ local function setThrottle(player: Player, value: any): (boolean, string?)
 	local _, _, body = getBody(player)
 	if not body or typeof(value) ~= "number" or not table.find({ -1, 0, 1, 2 }, value) then
 		return false, nil
+	elseif not Story.hasReached("Ready") then
+		return false, if Story.hasReached("Repair") then "The train isn't repaired yet" else nil
 	elseif not isNear(body, "Engine", "DriverPlace") then
 		return false, "Only the driver can do that"
 	elseif value ~= 0 and fuel <= 0 then
@@ -500,6 +515,8 @@ local function hitZombies()
 	end
 end
 
+local parkedX: number? = nil -- where it stands, so that zombies can't push it away
+
 local function move(deltaTime: number)
 	local wanted = getWanted()
 	local rate = Config.Acceleration
@@ -516,7 +533,9 @@ local function move(deltaTime: number)
 	end
 	local position = root.Position
 	-- The rest keeps it exactly on the rails.
-	drive.VectorVelocity = Vector3.new(speed, (home.Y - position.Y) * 4, (home.Z - position.Z) * 4)
+	parkedX = if speed == 0 then parkedX or position.X else nil
+	local along = if parkedX then (parkedX - position.X) * 4 else speed
+	drive.VectorVelocity = Vector3.new(along, (home.Y - position.Y) * 4, (home.Z - position.Z) * 4)
 	if speed ~= 0 then
 		fuel = math.max(fuel - math.abs(speed) * deltaTime, 0)
 	end
@@ -533,6 +552,7 @@ end
 -- Back to the station at once, for when nobody is there to see it.
 local function returnHome()
 	speed, throttle = 0, 0
+	parkedX = home.X
 	drive.VectorVelocity = Vector3.zero
 	for _, zombie in CollectionService:GetTagged("Zombie") do
 		local feet = Floors.getFeet(zombie :: Model)
@@ -592,6 +612,17 @@ end
 Players.PlayerRemoving:Connect(function(player)
 	drop(player, true)
 end)
+script.Parent.OpenTrainDoor.Event:Connect(function(door: BasePart, body: BasePart)
+	if speed == 0 and not door:GetAttribute("Open") then
+		passing[door] = {
+			getRoot = function()
+				return if body.Parent then body else nil
+			end,
+			since = os.clock(),
+		}
+		setOpen(door, true)
+	end
+end)
 
 root:SetNetworkOwner(nil) -- the server drives it, whoever is on board
 for _, door in Train.getDoors() do
@@ -625,7 +656,7 @@ while true do
 	train:SetAttribute("Fuel", math.floor(fuel))
 	train:SetAttribute("Travelled", math.round(travelled))
 	if smoke then
-		smoke.Rate = if fuel <= 0 then 0 elseif speed ~= 0 then 8 + math.abs(speed) * 0.4 else 3
+		smoke.Rate = if fuel <= 0 or not Story.hasReached("Ready") then 0 elseif speed ~= 0 then 8 + math.abs(speed) * 0.4 else 3
 	end
 	if speed == 0 and math.abs(travelled) < STATION then
 		fill()

@@ -22,6 +22,7 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Inventory = require(ReplicatedStorage.Shared.Inventory)
+local Story = require(ReplicatedStorage.Shared.Story)
 local Work = require(ReplicatedStorage.Shared.Work)
 local Hands = require(script.Parent.Hands)
 local Storage = require(script.Parent.Storage)
@@ -144,7 +145,7 @@ local function growAgain(tree: Model)
 	local foot = tree:GetPivot().Position
 	while tree.Parent do
 		local isFree = true
-		for _, tag in { "Zombie", "Dog" } do
+		for _, tag in { "Zombie", "Dog", "Survivor" } do
 			for _, body in CollectionService:GetTagged(tag) do
 				if body:IsA("Model") and flat(body:GetPivot().Position - foot).Magnitude < CLEAR then
 					isFree = false
@@ -415,7 +416,7 @@ local function gather(player: Player, pile: any): (string, any)
 	if flat(pile:GetPivot().Position - start).Magnitude > GATHER_REACH then
 		return "No", "That wood is too far away"
 	elseif not hasRoom() then
-		return "No", "There is no room for more wood. The train can store it"
+		return "No", if Story.hasReached("Repair") then "There is no room for more wood. The train can store it" else "There is no room for more wood"
 	end
 
 	Work.setTarget(character, pile)

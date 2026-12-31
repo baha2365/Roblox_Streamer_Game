@@ -20,6 +20,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local Ammo = require(Shared:WaitForChild("Ammo"))
 local Inventory = require(Shared:WaitForChild("Inventory"))
+local Story = require(Shared:WaitForChild("Story"))
 local AmmoPanel = require(script.Parent.AmmoPanel)
 local ItemIcon = require(script.Parent.ItemIcon)
 local ItemUse = require(script.Parent.ItemUse)
@@ -121,7 +122,7 @@ local function getActionText(tool: Tool): (string, boolean)
 	if Config.Items[tool.Name].Kind == "Bullets" then
 		return "Reload", AmmoPanel.fits(tool.Name)
 	elseif Config.Items[tool.Name].Kind == "Wood" then
-		return "Fuel for the train", false
+		return if Story.hasReached("Repair") then "Fuel for the train" else "Firewood", false
 	end
 	return if isInUse(tool) then "Put away" else "Take in hand", true
 end

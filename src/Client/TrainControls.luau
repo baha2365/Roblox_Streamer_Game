@@ -5,14 +5,19 @@
 -- job: take it, carry it to the engine and throw it into the fire. With wood on the
 -- backpack there is also a button that stores all of it in the tender.
 -- A walk that leads through a closed door opens it, and it closes behind.
+-- Until the mechanic is found, the train is only a shelter: just the doors have
+-- buttons. While he repairs it, fuel can be loaded, and the panel shows the repair.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Config = require(Shared:WaitForChild("GameConfig")).Train
+local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local Config = GameConfig.Train
+local RepairTime = GameConfig.Story.RepairTime
 local Train = require(Shared:WaitForChild("Train"))
 local Inventory = require(Shared:WaitForChild("Inventory"))
+local Story = require(Shared:WaitForChild("Story"))
 local Work = require(Shared:WaitForChild("Work"))
 local ClickToMove = require(script.Parent.ClickToMove)
 local RoundButtons = require(script.Parent.RoundButtons)
@@ -288,6 +293,7 @@ end
 
 local function updateButtons(feet: Vector3?)
 	local aboard = TrainRide.isAboard()
+	local knowsTrain = Story.hasReached("Repair")
 	local canUse = feet ~= nil and not Train.isMoving()
 	for _, data in doorButtons do
 		local door = data.door
@@ -302,7 +308,7 @@ local function updateButtons(feet: Vector3?)
 	for kind, data in fuelButtons do
 		local place = Train.getPlace("Tender", kind .. "Icon")
 		local left = if train then (train:GetAttribute(kind) or 0) :: number else 0
-		local isClose = aboard and feet ~= nil and place ~= nil and flat(place - feet).Magnitude < FUEL_SEE
+		local isClose = knowsTrain and aboard and feet ~= nil and place ~= nil and flat(place - feet).Magnitude < FUEL_SEE
 		placeButton(data.button, if isClose and not carrying and left > 0 then place else nil)
 		if kind == "Wood" then
 			updateStoreButton(isClose and not carrying)
@@ -428,7 +434,14 @@ local function updatePanel(train: Model)
 	fuelFill.Size = UDim2.fromScale(math.clamp(fuel / Config.FuelMax, 0, 1), 1)
 	fuelFill.BackgroundColor3 = if fuel < Config.LowFuel then LOW_COLOR else FUEL_COLOR
 	fuelText.Text = if fuel <= 0 then "Fire is out" else `Fuel {math.ceil(fuel / Config.FuelMax * 100)}%`
+	local isRepaired = Story.hasReached("Ready")
+	if not isRepaired then
+		local left = Story.getRepairLeft()
+		speedText.Text = `Repair {math.floor((1 - left / RepairTime) * 100)}%`
+		wayText.Text = `{Story.formatTime(left)} left`
+	end
 	for value, button in throttleButtons do
+		button.Visible = isRepaired
 		local isCurrent = value == throttle
 		button.BackgroundColor3 = if not isCurrent then rgb(70, 73, 84) elseif value == 0 then STOP_COLOR else CURRENT_COLOR
 	end
@@ -461,7 +474,9 @@ end
 local function onClick(hit: RaycastResult): boolean
 	local part = hit.Instance
 	local kind = part:GetAttribute("Fuel") :: string?
-	if kind and not (Train.isMoving() and not TrainRide.isAboard()) then
+	if not Story.hasReached("Repair") then
+		return false
+	elseif kind and not (Train.isMoving() and not TrainRide.isAboard()) then
 		fetchFuel(kind)
 		return true
 	elseif part:GetAttribute("Fire") and isCarrying() then
@@ -474,7 +489,7 @@ end
 local function update()
 	local train = Train.getModel()
 	local feet = if ClickToMove.isEnabled() then ClickToMove.getFeet() else nil
-	panel.Visible = train ~= nil and feet ~= nil and TrainRide.isAboard()
+	panel.Visible = train ~= nil and feet ~= nil and TrainRide.isAboard() and Story.hasReached("Repair")
 	if train and panel.Visible then
 		updatePanel(train)
 	end

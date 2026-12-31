@@ -104,7 +104,7 @@ return {
 	Areas = {
 		Rural = {
 			Label = "Greenfield",
-			Hint = "Quiet farmland, with fewer zombies",
+			Hint = "A quiet little village",
 			MinX = 8680,
 			MaxX = 9320,
 			StationX = 8940,
@@ -259,6 +259,78 @@ return {
 		-- back to the station, so nobody has to walk after it.
 		ReturnTime = 20,
 		ReturnDistance = 200,
+	},
+
+	-- The beginning of the game: the player looks for other survivors, frees the
+	-- mechanic, brings him to the train and waits until he has repaired it. The scripts
+	-- are Server.StoryService and Client.Story.
+	Story = {
+		RepairTime = 10 * 60, -- seconds until the train can drive
+		PieceTime = 0.9, -- seconds to clear away one piece of what blocks his door
+		HearDistance = 130, -- studs from which the player hears him shout
+		HintTime = 75, -- seconds after which he is heard from anywhere
+		-- How he walks behind the nearest player until they are at the train.
+		Speed = 15, -- studs per second; the character walks at 14
+		FollowDistance = 9, -- he starts to walk when the player is this far away
+		StopDistance = 6, -- and stops this close
+		LostDistance = 60, -- he stays where he is when nobody is this near
+		TrainDistance = 30, -- this close to the train he gets on by himself
+		Mechanic = "Gus",
+
+		-- What the player should do, at the top of the screen. {time} is what is left of
+		-- the repair.
+		Goals = {
+			Search = "Look for other survivors",
+			Follow = "Bring Gus to the train station",
+			Repair = "Gus is repairing the train: {time}",
+			Ready = "Drive the train to Greenfield",
+		} :: { [string]: string },
+
+		-- What they say: who, and the words. "You" is the player's own character.
+		Talks = {
+			Start = {
+				{ "You", "The whole city is full of them. But I can't be the only one left." },
+				{ "You", "They sleep by day. I should look for other people while it is light." },
+			},
+			Hint = {
+				{ "You", "Wait. Was that somebody shouting?" },
+			},
+			Shelter = {
+				{ "You", "An old train. The doors still close, so I'd be safe in here at night." },
+			},
+			Found = {
+				{ "Gus", "You're alive! A real person! Please, get me out of here!" },
+				{ "Gus", "The ceiling came down in front of the door. I can't move it from this side." },
+			},
+			Saved = {
+				{ "Gus", "Thank you, friend. You saved my life. I'm Gus." },
+				{ "You", "We can't stay in this city, Gus. Every night there are more of them." },
+				{ "Gus", "I'm a train mechanic. There is an old steam train at the station." },
+				{ "Gus", "She is broken, but I can repair her. Then we ride out of here." },
+				{ "You", "Where to?" },
+				{ "Gus", "Greenfield, a little village far away from here. It must be safe there." },
+				{ "You", "Then let's go. Stay close to me." },
+			},
+			Repair = {
+				{ "Gus", "There she is! Give me ten minutes, and she will run again." },
+				{ "Gus", "I'll lock myself in this wagon. They can't get in here, so come in if you need to." },
+				{ "You", "Good. I'll look for food and wood for the trip." },
+			},
+			Half = {
+				{ "Gus", "Halfway done! Put some wood in the wagon behind the engine if you find any." },
+			},
+			Ready = {
+				{ "Gus", "She's running! Come to the engine and take us to Greenfield!" },
+				{ "You", "No more zombies. I can't wait to see that village." },
+			},
+			Arrive = {
+				{ "Gus", "Greenfield! We made it! I'll look after the train." },
+				{ "You", "It is so quiet here. I'll look around." },
+			},
+			Discover = {
+				{ "You", "Oh no. They are here too." },
+			},
+		} :: { [string]: { { string } } },
 	},
 
 	-- The weapons every character starts with. The first one is in the hand.
@@ -506,7 +578,7 @@ return {
 			Shotgun = { Label = "Shotgun", Kind = "LongGun", Stack = 1, Cells = 3, Place = "Quick3", Hint = "Slow, but strong up close." },
 			Knife = { Label = "Knife", Kind = "ColdWeapon", Stack = 1, Cells = 2, Place = "Cell7", Hint = "For zombies that come very close." },
 			Axe = { Label = "Axe", Kind = "ColdWeapon", Stack = 1, Cells = 3, Place = "Bottom", Hint = "Cuts down trees: click one. Also hits zombies." },
-			Wood = { Label = "Wood", Kind = "Wood", Stack = 3, Place = "Top", Hint = "Fuel for the train. Store it in the wagon behind the engine." },
+			Wood = { Label = "Wood", Kind = "Wood", Stack = 3, Place = "Top", Hint = "Good dry firewood." },
 			CannedFood = { Label = "Canned food", Kind = "Food", Stack = 3, Place = "Quick4", Hint = "Takes away hunger." },
 			WaterBottle = { Label = "Water", Kind = "Food", Stack = 3, Place = "Quick5", Hint = "Takes away thirst." },
 			Gauze = { Label = "Gauze", Kind = "Medicine", Stack = 3, Place = "Cell1", Hint = "A bandage for wounds." },
@@ -604,6 +676,9 @@ return {
 		Sit = "rbxassetid://94613268776174",
 		Lie = "rbxassetid://87108286177052",
 		Type = "rbxassetid://118036719920657",
+		SurvivorIdle = "rbxassetid://507766388", -- made by Roblox
+		SurvivorRun = "rbxassetid://913376220", -- made by Roblox
+		SurvivorWave = "rbxassetid://507770239", -- made by Roblox
 		DogIdle = "rbxassetid://75703650160932",
 		DogWalk = "rbxassetid://78757889105512", -- made for 6 studs per second
 		DogRun = "rbxassetid://117113449717893", -- made for 16 studs per second

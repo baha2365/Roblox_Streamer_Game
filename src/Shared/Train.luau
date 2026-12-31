@@ -85,6 +85,15 @@ function Train.isAnyDoorOpen(): boolean
 	return false
 end
 
+-- True for a place in the wagon where a survivor works, which no zombie can enter.
+-- Its name is in the attribute SafeCar of the train (see Server.StoryService).
+function Train.isInSafeCar(point: Vector3): boolean
+	local train = Train.getModel()
+	local name = train and train:GetAttribute("SafeCar")
+	local building = if name then Floors.locate(point).building else nil
+	return building ~= nil and building.Name == name and Floors.isWagon(building)
+end
+
 -- A place in a wagon, measured from the middle of its floor.
 function Train.getPlace(wagon: string, place: string): Vector3?
 	local train = Train.getModel()
