@@ -1,5 +1,6 @@
 --!strict
--- Lets characters hold a knife or an axe ready in front of them and strike with it.
+-- Lets characters hold a knife ready in front of them, or an axe low at their side,
+-- and strike with it.
 -- STYLES has the movements of every weapon with Melee in GameConfig.Weapons; one
 -- without its own moves like the knife. A tree is cut with both hands.
 -- The right hand follows a point in front of the chest (inverse kinematics), so
@@ -15,8 +16,9 @@ local SHOULDER = 0.89 -- positions are for a body with shoulders this far out
 
 -- One moment of a strike. The hand is seen from the right shoulder; the weapon
 -- points where the frame looks. Turn is how far the chest turns to the left and
--- lean how far it bends forward, to reach the zombie, in radians.
-type Key = { time: number, hand: CFrame, turn: number, lean: number }
+-- lean how far it bends forward, to reach the zombie, in radians. Tilt is how far the
+-- weapon points up from the forearm, where it would be in line with it otherwise.
+type Key = { time: number, hand: CFrame, turn: number, lean: number, tilt: number }
 
 local function key(
 	time: number,
@@ -25,7 +27,8 @@ local function key(
 	pitch: number,
 	roll: number,
 	turn: number,
-	lean: number
+	lean: number,
+	tilt: number?
 ): Key
 	return {
 		time = time,
@@ -35,6 +38,7 @@ local function key(
 			* CFrame.Angles(0, 0, math.rad(roll)),
 		turn = math.rad(turn),
 		lean = math.rad(lean),
+		tilt = math.rad(tilt or 0),
 	}
 end
 
@@ -44,21 +48,29 @@ type Style = {
 	rest: Key,
 	strikes: { { Key } }, -- by turns
 	hitTime: number, -- seconds from the start of a strike to the moment it hits
-	trailTime: number, -- seconds the blade leaves a trail in a strike
+	trailStart: number, -- the blade leaves a trail in a strike from here
+	trailTime: number, -- to here, in seconds
+	swing: number, -- how far the arm swings while walking, as a part of what the left one does
 }
 
 local KNIFE_REST = key(0, Vector3.new(-0.2, -0.65, -0.95), 18, 22, 0, 0, 0)
-local AXE_REST = key(0, Vector3.new(-0.15, -0.8, -0.8), 28, 58, 0, 0, 0)
+-- The arm hangs down and the head of the axe is low in front.
+local AXE_REST = key(0, Vector3.new(0.24, -2.05, -0.22), -13, -32, 0, 0, 0, 48)
+
+local LEFT_MIDDLE = math.rad(-5) -- the angle around which the left arm swings
+local SWING_SPEED = 6 -- how fast the arm starts to swing again after a strike
 
 local function restAt(rest: Key, time: number): Key
-	return { time = time, hand = rest.hand, turn = rest.turn, lean = rest.lean }
+	return { time = time, hand = rest.hand, turn = rest.turn, lean = rest.lean, tilt = rest.tilt }
 end
 
 local STYLES: { [string]: Style } = {
 	Knife = {
 		rest = KNIFE_REST,
 		hitTime = 0.1,
+		trailStart = 0,
 		trailTime = 0.24,
+		swing = 0,
 		strikes = {
 			{ -- stab
 				key(0.1, Vector3.new(-0.3, 0.15, -2.15), 4, 0, 0, 42, 28),
@@ -76,7 +88,9 @@ local STYLES: { [string]: Style } = {
 	Axe = {
 		rest = AXE_REST,
 		hitTime = 0.3,
+		trailStart = 0.18,
 		trailTime = 0.42,
+		swing = 0.5,
 		strikes = {
 			{ -- from above
 				key(0.2, Vector3.new(-0.1, 0.95, -0.25), 5, 115, 0, -12, -8),
@@ -118,6 +132,8 @@ type Hold = {
 	scale: number,
 	waist: any,
 	neck: any,
+	leftShoulder: any, -- the joint of the left arm
+	calm: number, -- 1 while the weapon is just carried, 0 in a strike
 	trail: Trail?,
 	style: Style,
 	left: IKControl?,
@@ -141,6 +157,7 @@ local function release(character: Model)
 		return
 	end
 	holds[character] = nil
+	WeaponMotions.turnInHand(character, nil)
 	hold.control:Destroy()
 	hold.target:Destroy()
 	if hold.left and hold.leftTarget then
@@ -197,6 +214,7 @@ local function grab(character: Model, humanoid: Humanoid, tool: Tool)
 	control.Parent = humanoid
 
 	local head = character:FindFirstChild("Head")
+	local leftArm = character:FindFirstChild("LeftUpperArm")
 	local style = STYLES[tool.Name] or STYLES.Knife
 	local left, leftTarget = reachLeft(character, humanoid, chest, tool)
 	holds[character] = {
@@ -209,6 +227,8 @@ local function grab(character: Model, humanoid: Humanoid, tool: Tool)
 		scale = shoulder.Position.X / SHOULDER,
 		waist = chest:FindFirstChild("Waist"),
 		neck = head and head:FindFirstChild("Neck"),
+		leftShoulder = leftArm and leftArm:FindFirstChild("LeftShoulder"),
+		calm = 0,
 		trail = tool:FindFirstChildWhichIsA("Trail", true),
 		style = style,
 		left = left,
@@ -235,6 +255,7 @@ local function getPose(first: Key, keys: { Key }, time: number): Key
 				hand = from.hand:Lerp(to.hand, x),
 				turn = math.lerp(from.turn, to.turn, x),
 				lean = math.lerp(from.lean, to.lean, x),
+				tilt = math.lerp(from.tilt, to.tilt, x),
 			}
 		end
 		from = to
@@ -243,22 +264,36 @@ local function getPose(first: Key, keys: { Key }, time: number): Key
 end
 
 -- The amount is less than 1 while the weapon comes out of the backpack or goes back.
-local function pose(hold: Hold, amount: number, deltaTime: number)
+local function pose(character: Model, hold: Hold, amount: number, deltaTime: number)
 	hold.control.Weight = amount
 	local time = (os.clock() - hold.start) / hold.length
 	local now = getPose(hold.from, hold.keys, time)
 	hold.last = now
 	local hand, turn, lean = now.hand, now.turn, now.lean
+	if time < hold.keys[#hold.keys].time then
+		hold.calm = 0
+	else
+		hold.calm += (1 - hold.calm) * math.min(1, deltaTime * SWING_SPEED)
+	end
+	if hold.leftShoulder and hold.style.swing > 0 then
+		-- Against the left arm, as people walk, but less far: the weapon is heavy.
+		local left = hold.leftShoulder.Transform:ToEulerAnglesXYZ() - LEFT_MIDDLE
+		local angle = math.clamp(-left * hold.style.swing, -0.4, 0.4) * hold.calm
+		hand = CFrame.Angles(angle, 0, 0) * hand
+		hold.last = { time = 0, hand = hand, turn = turn, lean = lean, tilt = now.tilt }
+	end
 	-- The weapon goes where the body faces, however the animation turns the chest.
 	local ahead = hold.chest.CFrame:ToObjectSpace(hold.root.CFrame).Rotation
-	hold.target.CFrame = CFrame.new(hold.shoulder) * ahead * (hand.Rotation + hand.Position * hold.scale)
+	local weapon = CFrame.new(hold.shoulder) * ahead * (hand.Rotation + hand.Position * hold.scale)
+	hold.target.CFrame = weapon * CFrame.Angles(-now.tilt, 0, 0)
+	WeaponMotions.turnInHand(character, now.tilt)
 
 	local second = hold.tool:FindFirstChild("SecondHand", true) :: Attachment?
 	if hold.left and hold.leftTarget and second then
 		local isHelping = hold.isChopping and time < hold.keys[#hold.keys].time
 		local wanted = if isHelping then 1 else 0
 		hold.leftAmount += (wanted - hold.leftAmount) * math.min(1, deltaTime * 12)
-		hold.leftTarget.CFrame = hold.target.CFrame * hold.tool.Grip:ToObjectSpace(second.CFrame)
+		hold.leftTarget.CFrame = weapon * hold.tool.Grip:ToObjectSpace(second.CFrame)
 		hold.left.Weight = hold.leftAmount * amount
 	end
 
@@ -271,7 +306,7 @@ local function pose(hold: Hold, amount: number, deltaTime: number)
 	if hold.trail then
 		hold.trail.Enabled = if hold.isChopping
 			then time > CHOP_TRAIL and time < 1
-			else hold.strike > 0 and time < hold.style.trailTime
+			else hold.strike > 0 and time >= hold.style.trailStart and time < hold.style.trailTime
 	end
 end
 
@@ -295,7 +330,7 @@ function KnifeHold.update(deltaTime: number)
 			hold = holds[character]
 		end
 		if hold then
-			pose(hold, WeaponMotions.getHoldAmount(character), deltaTime)
+			pose(character, hold, WeaponMotions.getHoldAmount(character), deltaTime)
 		end
 	end
 	for character in holds do

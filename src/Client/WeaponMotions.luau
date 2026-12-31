@@ -46,9 +46,9 @@ type Motion = {
 	control: IKControl,
 	target: Attachment,
 	weld: Weld?,
-	weldRest: CFrame,
 }
 local motions: { [Model]: Motion } = {}
+local turns: { [Model]: number } = {} -- see turnInHand
 
 local WeaponMotions = {}
 
@@ -74,11 +74,29 @@ function WeaponMotions.getHoldAmount(character: Model): number
 	return 0
 end
 
+-- Turns the weapon in the right hand, so that it points up from the forearm by this
+-- angle. The wrist alone can't bend that far.
+function WeaponMotions.turnInHand(character: Model, angle: number?)
+	turns[character] = angle
+	local motion = motions[character]
+	local hand = character:FindFirstChild("RightHand")
+	local grip = hand and hand:FindFirstChild("RightGripAttachment") :: Attachment?
+	local weld = hand and hand:FindFirstChild("RightGrip") :: Weld?
+	if angle and grip and weld and not (motion and motion.weld) then
+		weld.C0 = grip.CFrame * CFrame.Angles(angle, 0, 0)
+	end
+end
+
 ---------------------------------------------------------------- the parts
 
-local function restoreWeld(motion: Motion)
+-- Where the weapon belongs in the hand
+local function getRest(character: Model, motion: Motion): CFrame
+	return motion.grip.CFrame * CFrame.Angles(turns[character] or 0, 0, 0)
+end
+
+local function restoreWeld(character: Model, motion: Motion)
 	if motion.weld then
-		motion.weld.C0 = motion.weldRest
+		motion.weld.C0 = getRest(character, motion)
 		motion.weld = nil
 	end
 end
@@ -87,7 +105,7 @@ local function finish(character: Model)
 	local motion = motions[character]
 	if motion then
 		motions[character] = nil
-		restoreWeld(motion)
+		restoreWeld(character, motion)
 		motion.control:Destroy()
 		motion.target:Destroy()
 	end
@@ -139,7 +157,6 @@ local function create(character: Model): Motion?
 		control = control,
 		target = target,
 		weld = nil,
-		weldRest = CFrame.identity,
 	}
 end
 
@@ -165,13 +182,12 @@ local function placeWeapon(character: Model, motion: Motion, tool: Tool, amount:
 			return
 		end
 		motion.weld = weld
-		motion.weldRest = weld.C0
 	end
 	local worn = character:FindFirstChild("WornBackpack")
 	local body = worn and worn:FindFirstChild("Body") :: BasePart?
 	local handle = body and WornPlaces.getHandle(body, motion.place, tool)
 	if weld and body and handle then
-		local rest = motion.weldRest
+		local rest = getRest(character, motion)
 		local away = motion.hand.CFrame:ToObjectSpace(body.CFrame * handle) * weld.C1
 		weld.C0 = away.Rotation:Lerp(rest.Rotation, turned) + away.Position:Lerp(rest.Position, amount)
 	end
@@ -233,7 +249,7 @@ local function pose(character: Model, motion: Motion)
 		turn = 0
 	end
 	if motion.kind == "Fade" then
-		restoreWeld(motion)
+		restoreWeld(character, motion)
 	end
 
 	motion.target.Position = motion.shoulder + at * motion.scale
@@ -277,7 +293,7 @@ local function onMotion(character: Model?, kind: string, toolName: string?, plac
 		end
 		motions[character] = motion
 	end
-	restoreWeld(motion)
+	restoreWeld(character, motion)
 	motion.toolName = toolName or ""
 	motion.place = place or "Inside"
 	motion.way = WAYS[motion.place] or OVER
