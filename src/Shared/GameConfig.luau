@@ -41,6 +41,14 @@ export type Packed = {
 	Place: string?,
 	Hint: string,
 }
+export type Loot = {
+	City: number,
+	Way: number,
+	Rural: number,
+	Kinds: { [string]: number },
+	Bullets: { number }?,
+	Always: string?,
+}
 export type Item = {
 	Label: string,
 	Motion: string,
@@ -254,7 +262,8 @@ return {
 	},
 
 	-- The weapons every character starts with. The first one is in the hand.
-	StartingWeapons = { "Pistol", "AK47", "Shotgun", "Knife", "Axe" },
+	-- Everything else has to be found, see Loot.
+	StartingWeapons = { "Knife" },
 
 	-- How long the character needs to take a weapon out of the backpack and to put it
 	-- back, in seconds. It can't shoot meanwhile. Switching is all three together.
@@ -264,9 +273,8 @@ return {
 		PutTime = 0.25, -- the weapon goes to its place
 	},
 
-	-- The bullets every character starts with, besides the full guns. There is no way
-	-- to find more yet.
-	StartingBullets = { PistolBullets = 100, RifleBullets = 200, ShotgunShells = 50 } :: { [string]: number },
+	-- The bullets every character starts with, such as { PistolBullets = 100 }
+	StartingBullets = {} :: { [string]: number },
 
 	-- Reloading a gun with OneByOne, in seconds: before the first bullet and after the
 	-- last one. Each bullet takes the ReloadTime of the gun.
@@ -378,9 +386,97 @@ return {
 	},
 
 	-- The food, drinks and medicines every character starts with
-	StartingItems = { "CannedFood", "WaterBottle", "Gauze", "Ethanol", "Vitamins" },
+	StartingItems = {} :: { string },
 	-- How many of them, and of the StartingGear below. One of each that isn't here.
-	StartingCounts = { CannedFood = 3, WaterBottle = 3, Battery = 2 } :: { [string]: number },
+	StartingCounts = {} :: { [string]: number },
+
+	-- Things that lie around in the whole map. Server.LootService hides them in
+	-- different places in every game; ServerStorage.LootSpotBuilder found the places.
+	Loot = {
+		TakeTime = 1.1, -- seconds to take one thing and put it in the backpack
+		PictureDistance = 9, -- studs from which the picture is on the screen
+		OutlineDistance = 90, -- and from which the white outline is there
+		Pictures = 5, -- at the same time
+		-- Every morning, what was taken is replaced in other places, never this close
+		-- (studs) to a player.
+		RestockDistance = 60,
+		PerPlayer = 0.25, -- for each player after the first, this share more of everything
+		DropTime = 10 * 60, -- seconds the things of a dead character stay where it died
+
+		-- City, Way (between the city and the village), Rural: how many there are for one
+		--   player
+		-- Kinds: in what sort of places, a higher number is more often. The sorts are
+		--   Kitchen, Shop, Medical, Office, Home, Guard (police and bank), Storage, Farm,
+		--   Camp (tents, ruins and empty houses on the way) and Outside
+		-- Bullets: at least and at most this many together
+		-- Always: one of the City ones is always in this building
+		Items = {
+			CannedFood = {
+				City = 14,
+				Way = 6,
+				Rural = 10,
+				Kinds = { Kitchen = 6, Shop = 6, Camp = 4, Home = 1, Storage = 1, Farm = 1 },
+			},
+			WaterBottle = {
+				City = 16,
+				Way = 7,
+				Rural = 11,
+				Kinds = { Kitchen = 6, Shop = 6, Camp = 4, Home = 1, Office = 1, Farm = 1, Outside = 1 },
+			},
+			Gauze = {
+				City = 8,
+				Way = 2,
+				Rural = 4,
+				Kinds = { Medical = 9, Home = 1, Shop = 1, Camp = 1, Guard = 1 },
+			},
+			Ethanol = { City = 6, Way = 1, Rural = 3, Kinds = { Medical = 9, Shop = 1, Home = 1, Camp = 1 } },
+			Vitamins = { City = 6, Way = 1, Rural = 3, Kinds = { Medical = 6, Home = 2, Shop = 2, Camp = 1 } },
+			Flashlight = {
+				City = 4,
+				Way = 1,
+				Rural = 2,
+				Kinds = { Storage = 4, Guard = 3, Home = 2, Camp = 2, Office = 1 },
+			},
+			Battery = {
+				City = 8,
+				Way = 2,
+				Rural = 4,
+				Kinds = { Storage = 3, Shop = 3, Office = 2, Home = 2, Guard = 1, Camp = 1 },
+			},
+			Pistol = {
+				City = 5,
+				Way = 1,
+				Rural = 2,
+				Kinds = { Guard = 7, Home = 2, Camp = 2, Office = 1 },
+				Always = "Police",
+			},
+			AK47 = { City = 2, Way = 1, Rural = 1, Kinds = { Guard = 8, Camp = 2, Storage = 1 } },
+			Shotgun = { City = 3, Way = 1, Rural = 2, Kinds = { Guard = 5, Farm = 4, Camp = 3, Home = 1 } },
+			Axe = { City = 3, Way = 1, Rural = 3, Kinds = { Storage = 6, Farm = 5, Camp = 3 }, Always = "Warehouse" },
+			PistolBullets = {
+				City = 10,
+				Way = 2,
+				Rural = 4,
+				Kinds = { Guard = 7, Home = 2, Camp = 2, Storage = 1, Office = 1 },
+				Bullets = { 15, 40 },
+				Always = "Police",
+			},
+			RifleBullets = {
+				City = 6,
+				Way = 2,
+				Rural = 3,
+				Kinds = { Guard = 8, Camp = 2, Storage = 2 },
+				Bullets = { 30, 60 },
+			},
+			ShotgunShells = {
+				City = 6,
+				Way = 2,
+				Rural = 4,
+				Kinds = { Guard = 5, Farm = 4, Camp = 3, Storage = 1, Home = 1 },
+				Bullets = { 6, 16 },
+			},
+		} :: { [string]: Loot },
+	},
 
 	-- The backpack that every character wears. It has Cells cells, named "Cell1",
 	-- "Cell2" and so on, and these four spaces around them. The Quick cells, "Quick1"
@@ -487,7 +583,7 @@ return {
 
 	-- What every character also has from the start, under the names of the Tools in
 	-- ServerStorage.Items.
-	StartingGear = { "Flashlight", "Battery" },
+	StartingGear = {} :: { string },
 
 	-- The flashlight, which only uses its battery while it shines.
 	Flashlight = {
