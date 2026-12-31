@@ -4,7 +4,7 @@
 --
 -- The left hand holds the flashlight, so the right one is free for the pistol, the
 -- knife or nothing. A long gun needs both hands: then the flashlight is on the
--- side of the gun. While the hands eat, heal or use furniture, it hangs on the
+-- side of the gun. While the hands eat, heal, reload a pistol, work with wood or use furniture, it hangs on the
 -- chest, and the light stays on. The arms follow points in front of the body
 -- (inverse kinematics), like in KnifeHold and EatDrink.
 local Players = game:GetService("Players")
@@ -13,6 +13,7 @@ local RunService = game:GetService("RunService")
 
 local FloorView = require(script.Parent.FloorView)
 local GameConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig"))
+local Work = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Work"))
 local Config = GameConfig.Flashlight
 
 local SHOULDER = 0.89 -- positions are for a body with shoulders this far out
@@ -285,7 +286,10 @@ end
 local function carry(character: Model, hold: Hold)
 	local tool = character:FindFirstChildOfClass("Tool")
 	local leftGrip = tool and tool:FindFirstChild("LeftGrip", true) :: Attachment?
-	local isBusy = character:GetAttribute("Action") ~= nil or tool ~= nil and GameConfig.Items[tool.Name] ~= nil
+	local isBusy = character:GetAttribute("Action") ~= nil
+		or Work.getTarget(character) ~= nil
+		or tool ~= nil and GameConfig.Items[tool.Name] ~= nil
+		or not leftGrip and character:GetAttribute("Reloading") ~= nil
 	hold.control.Enabled = not isBusy and not leftGrip
 	if isBusy then
 		local front = Vector3.new(ON_CHEST.X * hold.scale, ON_CHEST.Y, ON_CHEST.Z - hold.chest.Size.Z / 2)

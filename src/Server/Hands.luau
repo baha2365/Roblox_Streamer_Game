@@ -170,6 +170,18 @@ function Hands.free(player: Player): Token?
 	return if state.holder == token and isAlive(state) and not getHeld(state) then token else nil
 end
 
+-- Whether the hands still belong to whoever got this token.
+function Hands.has(player: Player, token: Token): boolean
+	local state = states[player]
+	return state ~= nil and state.holder == token
+end
+
+-- The weapon that is picked, also while something else has the hands.
+function Hands.getWanted(player: Player): Tool?
+	local state = states[player]
+	return if state then state.wanted else nil
+end
+
 -- The hands aren't needed any more; the weapon comes back.
 function Hands.done(player: Player, token: Token)
 	local state = states[player]

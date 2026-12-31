@@ -1,6 +1,6 @@
 --!strict
 -- The visible side of the automatic shooting. Turns this player's character to
--- the zombie the server picked, and draws shots and hits, and fades out dead
+-- the zombie the server picked, or to the tree it cuts, and draws shots and hits, and fades out dead
 -- zombies, for everyone. Who shoots what is decided in Server.ShootingService.
 local CollectionService = game:GetService("CollectionService")
 local Debris = game:GetService("Debris")
@@ -14,6 +14,7 @@ local FloorView = require(script.Parent.FloorView)
 local KnifeHold = require(script.Parent.KnifeHold)
 local TwoHandHold = require(script.Parent.TwoHandHold)
 local Weapons = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig")).Weapons
+local Work = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Work"))
 
 local FLASH_COLOR = Color3.fromRGB(255, 214, 120)
 local KICK_TIME = 0.18
@@ -51,7 +52,11 @@ local function turn()
 	local root = humanoid and humanoid.RootPart
 	local value = character and character:FindFirstChild("AimTarget") :: ObjectValue?
 	local zombie = value and value.Value :: Model?
-	local target: PVInstance? = zombie or BackAway.getThreat()
+	local work = character and Work.getTarget(character)
+	if character and work then
+		zombie = Work.getEnemy(character)
+	end
+	local target: PVInstance? = zombie or BackAway.getThreat() or work
 	if
 		not character
 		or not humanoid
@@ -181,9 +186,9 @@ local function onShot(character: Model?, zombie: Model?, position: Vector3)
 	local tool = character and character:FindFirstChildOfClass("Tool")
 	local weapon = tool and Weapons[tool.Name]
 	if character and weapon and weapon.Melee then
-		KnifeHold.strike(character)
+		local hitTime = KnifeHold.strike(character)
 		if zombie then
-			task.delay(KnifeHold.HIT_TIME, flashBody, zombie)
+			task.delay(hitTime, flashBody, zombie)
 		end
 		return
 	end
@@ -228,12 +233,12 @@ local function fadeOut(zombie: Instance)
 end
 
 function Shooting.start()
-	RunService.PreSimulation:Connect(function()
+	RunService.PreSimulation:Connect(function(deltaTime)
 		turn()
 		updateLegs()
 		kickArms()
 		TwoHandHold.update()
-		KnifeHold.update()
+		KnifeHold.update(deltaTime)
 	end)
 	ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Shot").OnClientEvent:Connect(onShot)
 	CollectionService:GetInstanceAddedSignal("DeadZombie"):Connect(fadeOut)

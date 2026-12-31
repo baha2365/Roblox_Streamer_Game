@@ -3,9 +3,11 @@
 -- Handle has a "LeftGrip" attachment, the place for the left hand. The arms
 -- follow two points in front of the chest (inverse kinematics), so no gun needs
 -- animations of its own. If the gun has a "PumpWeld", the left hand pumps after
--- every shot. Runs on every client, for all characters.
+-- every shot. While a character reloads, both arms go where Client.ReloadMotions says,
+-- also with a pistol. Runs on every client, for all characters.
 local Players = game:GetService("Players")
 
+local ReloadMotions = require(script.Parent.ReloadMotions)
 local WeaponMotions = require(script.Parent.WeaponMotions)
 
 -- The chest turns a bit to the right, so the left hand reaches the front.
@@ -30,7 +32,8 @@ type Hold = {
 	root: BasePart,
 	chest: BasePart,
 	rest: Vector3, -- the right hand, seen from the chest
-	reach: CFrame, -- the left hand, seen from the right one
+	reach: CFrame?, -- the left hand, seen from the right one; nil for a pistol
+	scale: number,
 	waist: any,
 	neck: any,
 	pump: Weld?,
@@ -68,7 +71,7 @@ local function createControl(name: string, humanoid: Humanoid, root: Instance, h
 	return control
 end
 
-local function grab(character: Model, humanoid: Humanoid, tool: Tool, grip: Attachment)
+local function grab(character: Model, humanoid: Humanoid, tool: Tool, grip: Attachment?)
 	local root = humanoid.RootPart
 	local chest = character:FindFirstChild("UpperTorso") :: BasePart?
 	local shoulder = chest and chest:FindFirstChild("RightShoulderRigAttachment") :: Attachment?
@@ -99,7 +102,8 @@ local function grab(character: Model, humanoid: Humanoid, tool: Tool, grip: Atta
 		root = root,
 		chest = chest,
 		rest = shoulder.Position + HAND_OFFSET * scale,
-		reach = tool.Grip:Inverse() * grip.CFrame,
+		reach = if grip then tool.Grip:Inverse() * grip.CFrame else nil,
+		scale = scale,
 		waist = chest:FindFirstChild("Waist"),
 		neck = head and head:FindFirstChild("Neck"),
 		pump = pump,
@@ -110,7 +114,7 @@ local function grab(character: Model, humanoid: Humanoid, tool: Tool, grip: Atta
 end
 
 -- The amount is less than 1 while the gun comes out of the backpack or goes back.
-local function pose(hold: Hold, amount: number)
+local function pose(character: Model, hold: Hold, amount: number)
 	hold.right.Weight = amount
 	hold.left.Weight = amount
 	local since = os.clock() - hold.shotTime
@@ -122,11 +126,12 @@ local function pose(hold: Hold, amount: number)
 	local slide = CFrame.identity
 	if hold.pump then
 		local progress = math.clamp((since - PUMP_DELAY) / PUMP_TIME, 0, 1)
-		slide = CFrame.new(0, 0, PUMP_LENGTH * math.sin(math.pi * progress))
+		local back = math.max(math.sin(math.pi * progress), ReloadMotions.getPump(character))
+		slide = CFrame.new(0, 0, PUMP_LENGTH * back)
 		hold.pump.C0 = slide * hold.pumpRest
 	end
-	hold.rightTarget.CFrame = hand
-	hold.leftTarget.CFrame = hand * slide * hold.reach
+	local reach = if hold.reach then slide * hold.reach else nil
+	hold.rightTarget.CFrame, hold.leftTarget.CFrame = ReloadMotions.pose(character, hand, reach, ahead, hold.scale)
 
 	if hold.waist then
 		hold.waist.Transform = CFrame.Angles(0, -TWIST * amount, 0) * hold.waist.Transform
@@ -151,16 +156,23 @@ function TwoHandHold.update()
 			release(character)
 			hold = nil :: any
 		end
-		if tool and grip and not hold then
+		local isReloading = ReloadMotions.update(character, tool)
+		if hold and not hold.reach and not isReloading then
+			release(character)
+			hold = nil :: any
+		end
+		if tool and (grip or isReloading) and not hold then
 			grab(character, humanoid, tool, grip)
 			hold = holds[character]
 		end
 		if hold then
-			pose(hold, WeaponMotions.getHoldAmount(character))
+			local share = if hold.reach then 1 else ReloadMotions.getWeight(character)
+			pose(character, hold, WeaponMotions.getHoldAmount(character) * share)
 		end
 	end
 	for character in holds do
 		if not character:IsDescendantOf(workspace) then
+			ReloadMotions.update(character, nil)
 			release(character)
 		end
 	end

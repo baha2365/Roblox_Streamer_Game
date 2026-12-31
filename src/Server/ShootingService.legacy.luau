@@ -1,7 +1,8 @@
 --!strict
 -- Characters shoot by themselves: whoever holds a gun aims at the nearest
 -- zombie in sight and fires until it falls. The knife works the same way, only
--- up close. The numbers of each weapon are in
+-- up close. An empty gun is reloaded first (see Server.Reloading); without bullets the
+-- character behaves as if it had no gun. The numbers of each weapon are in
 -- GameConfig.Weapons. All of it is decided here. The
 -- AimTarget value in the character tells its player's client where to turn, and
 -- the Shot event tells every client what to draw (see Client.Shooting).
@@ -9,8 +10,10 @@ local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Ammo = require(ReplicatedStorage.Shared.Ammo)
 local Floors = require(ReplicatedStorage.Shared.Floors)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
+local Reloading = require(script.Parent.Reloading)
 local Config = GameConfig.Shooting
 local Shot = ReplicatedStorage.Remotes.Shot
 
@@ -122,7 +125,7 @@ local function getDamage(weapon: GameConfig.Weapon, distance: number): number
 	return weapon.Damage
 end
 
-local function think(character: Model)
+local function think(player: Player, character: Model)
 	local aim = getAim(character)
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	local root = humanoid and humanoid.RootPart
@@ -136,6 +139,17 @@ local function think(character: Model)
 	end
 
 	local now = os.clock()
+	local usesBullets = Ammo.usesBullets(weapon)
+	local isReloading = character:GetAttribute("Reloading") ~= nil
+	if usesBullets and not isReloading and Ammo.getLoaded(tool) <= 0 then
+		if Ammo.getReserve(player, weapon) <= 0 then
+			aim.value.Value = nil
+			return
+		elseif now >= aim.nextShot then
+			isReloading = Reloading.start(player)
+		end
+	end
+
 	local place = Floors.locate(Floors.getFeet(character) or root.Position)
 	local target = findTarget(
 		head.Position,
@@ -161,6 +175,12 @@ local function think(character: Model)
 	if offset.Magnitude > 1 and look.Magnitude > 0.01 and look.Unit:Dot(offset.Unit) < FACING then
 		return -- still turning
 	end
+	-- It keeps facing the zombie while it reloads.
+	if isReloading or usesBullets and Ammo.getLoaded(tool) <= 0 then
+		return
+	elseif usesBullets then
+		tool:SetAttribute("Loaded", Ammo.getLoaded(tool) - 1)
+	end
 	-- Counted from when this shot was due, so the thinking steps don't slow a fast
 	-- gun down.
 	aim.nextShot = math.max(aim.nextShot, now - THINK_TIME) + weapon.FireInterval
@@ -170,11 +190,16 @@ local function think(character: Model)
 	targetHumanoid:TakeDamage(getDamage(weapon, offset.Magnitude))
 end
 
+-- The player wants to reload before the gun is empty.
+ReplicatedStorage.Remotes.Reload.OnServerEvent:Connect(function(player)
+	Reloading.start(player)
+end)
+
 while true do
 	for _, player in Players:GetPlayers() do
 		local character = player.Character
 		if character and character:IsDescendantOf(workspace) then
-			think(character)
+			think(player, character)
 		end
 	end
 	task.wait(THINK_TIME)

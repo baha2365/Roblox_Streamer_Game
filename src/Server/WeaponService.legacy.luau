@@ -1,6 +1,6 @@
 --!strict
--- Gives every character its weapons: the first one in the hand, the others in
--- their places of the backpack. The player picks them there or in the quick cells
+-- Gives every character its weapons and bullets: the first weapon in the hand, the
+-- others in their places of the backpack. All guns are loaded. The player picks them there or in the quick cells
 -- (see Client.QuickBar and Client.BackpackScreen); how they get into the hand is in
 -- Server.Hands.
 local Players = game:GetService("Players")
@@ -12,6 +12,7 @@ local Inventory = require(ReplicatedStorage.Shared.Inventory)
 local Hands = require(script.Parent.Hands)
 local Storage = require(script.Parent.Storage)
 local templates = ServerStorage.Weapons
+local items = ServerStorage.Items
 
 local function onCharacter(player: Player, character: Model)
 	player:WaitForChild("Backpack")
@@ -26,11 +27,25 @@ local function onCharacter(player: Player, character: Model)
 			continue
 		end
 		local tool = template:Clone()
+		tool:SetAttribute("Loaded", GameConfig.Weapons[name].Magazine)
 		if not Storage.give(player, tool, if i == 1 then character else nil) then
 			warn(`There is no room for {name} in the backpack`)
 			tool:Destroy()
 		elseif i == 1 then
 			inHand = tool
+		end
+	end
+	for name, count in GameConfig.StartingBullets do
+		local template = items:FindFirstChild(name)
+		if not template then
+			warn(`There are no bullets named {name} in ServerStorage.Items`)
+			continue
+		end
+		local tool = template:Clone()
+		tool:SetAttribute("Count", count)
+		if not Storage.give(player, tool) then
+			warn(`There is no room for all {name} in the backpack`)
+			tool:Destroy()
 		end
 	end
 	Hands.start(player, character, inHand)

@@ -10,6 +10,10 @@ export type Weapon = {
 	Kick: number,
 	Melee: boolean?,
 	AimRange: number?,
+	Ammo: string?,
+	Magazine: number?,
+	ReloadTime: number?,
+	OneByOne: boolean?,
 }
 export type ZombieType = {
 	Share: number?,
@@ -233,9 +237,11 @@ return {
 		CoalDistance = 1200, -- how far one load of coal takes the train
 		WoodDistance = 600, -- and one load of wood
 		LowFuel = 500, -- below this, a warning is shown
-		-- How many loads of each the tender holds. It is filled up again whenever
-		-- the train stands at the station in the city.
+		-- How many loads of each the tender holds. One wood from the backpack is one
+		-- load. The coal is filled up again whenever the train stands at the station in
+		-- the city; more wood comes only from trees.
 		Loads = 14,
+		StartWood = 3, -- loads of wood that are there when a server starts
 		DoorTime = 0.35, -- seconds a door takes to open or close
 		HitSpeed = 12, -- a zombie on the track dies when the train is this fast
 		-- With nobody alive on board or near for this many seconds, the train goes
@@ -245,7 +251,7 @@ return {
 	},
 
 	-- The weapons every character starts with. The first one is in the hand.
-	StartingWeapons = { "Pistol", "AK47", "Shotgun", "Knife" },
+	StartingWeapons = { "Pistol", "AK47", "Shotgun", "Knife", "Axe" },
 
 	-- How long the character needs to take a weapon out of the backpack and to put it
 	-- back, in seconds. It can't shoot meanwhile. Switching is all three together.
@@ -253,6 +259,17 @@ return {
 		ReachTime = 0.2, -- the hand goes to the weapon
 		PullTime = 0.25, -- the weapon comes to the front
 		PutTime = 0.25, -- the weapon goes to its place
+	},
+
+	-- The bullets every character starts with, besides the full guns. There is no way
+	-- to find more yet.
+	StartingBullets = { PistolBullets = 100, RifleBullets = 200, ShotgunShells = 50 } :: { [string]: number },
+
+	-- Reloading a gun with OneByOne, in seconds: before the first bullet and after the
+	-- last one. Each bullet takes the ReloadTime of the gun.
+	Reloading = {
+		OneByOneStart = 0.25,
+		OneByOneEnd = 0.45, -- the pump
 	},
 
 	-- One entry per weapon, under the name of its Tool in ServerStorage.Weapons.
@@ -266,6 +283,11 @@ return {
 	--   Melee: true for a weapon that hits by hand: no bullets, no white circle
 	--   AimRange: a melee weapon turns to a zombie from this many studs, so the
 	--     first hit comes as soon as the zombie is within Range
+	--   Ammo: its bullets, under their name in Backpack.Items. Two guns can have the
+	--     same ones
+	--   Magazine: shots before it must be reloaded
+	--   ReloadTime: seconds to reload it; with OneByOne, seconds for each bullet
+	--   OneByOne: true for a gun that is loaded bullet by bullet, not by magazine
 	Weapons = {
 		Pistol = {
 			Range = 24,
@@ -273,6 +295,9 @@ return {
 			FireInterval = 0.6,
 			Bullets = 1,
 			Kick = 18,
+			Ammo = "PistolBullets",
+			Magazine = 12,
+			ReloadTime = 1.4,
 		},
 		AK47 = {
 			Range = 35,
@@ -280,6 +305,9 @@ return {
 			FireInterval = 0.15,
 			Bullets = 1,
 			Kick = 5,
+			Ammo = "RifleBullets",
+			Magazine = 30,
+			ReloadTime = 1.8,
 		},
 		Shotgun = {
 			Range = 30,
@@ -289,6 +317,10 @@ return {
 			FireInterval = 1.1,
 			Bullets = 3,
 			Kick = 24,
+			Ammo = "ShotgunShells",
+			Magazine = 6,
+			ReloadTime = 0.45,
+			OneByOne = true,
 		},
 		Knife = {
 			Range = 6,
@@ -299,7 +331,33 @@ return {
 			Melee = true,
 			AimRange = 12,
 		},
+		Axe = { -- also cuts down trees, see Trees
+			Range = 7,
+			Damage = 15, -- 4 hits for a zombie with 50 health
+			FireInterval = 1.2,
+			Bullets = 0,
+			Kick = 0,
+			Melee = true,
+			AimRange = 12,
+		},
 	} :: { [string]: Weapon },
+
+	-- Trees can be cut down with the axe. Their wood goes on top of the backpack, and
+	-- from there into the tender of the train.
+	Trees = {
+		ChopTime = 6, -- seconds for one tree, big or small
+		Swings = 6, -- strokes of the axe in this time
+		-- How many woods a tree gives: the first line whose height (studs) it reaches
+		Woods = {
+			{ Height = 15, Woods = 3 },
+			{ Height = 12, Woods = 2 },
+			{ Height = 0, Woods = 1 },
+		},
+		RegrowTime = 9 * 60, -- seconds until it stands there again; one day and one night
+		GroundTime = 10 * 60, -- seconds until wood that nobody takes is gone
+		GatherTime = 0.8, -- seconds to put one wood on the backpack
+		StoreTime = 0.9, -- and to throw one from there into the tender
+	},
 
 	-- A character that stands still backs away from zombies that come too close,
 	-- and walks back to its place when they are dead.
@@ -347,7 +405,9 @@ return {
 			Pistol = { Label = "Pistol", Kind = "Gun", Stack = 1, Cells = 2, Place = "Quick1", Hint = "Short range. Shoots by itself." },
 			AK47 = { Label = "AK47", Kind = "LongGun", Stack = 1, Cells = 3, Place = "Quick2", Hint = "Long range and very fast." },
 			Shotgun = { Label = "Shotgun", Kind = "LongGun", Stack = 1, Cells = 3, Place = "Quick3", Hint = "Slow, but strong up close." },
-			Knife = { Label = "Knife", Kind = "ColdWeapon", Stack = 1, Cells = 2, Place = "Bottom", Hint = "For zombies that come very close." },
+			Knife = { Label = "Knife", Kind = "ColdWeapon", Stack = 1, Cells = 2, Place = "Cell7", Hint = "For zombies that come very close." },
+			Axe = { Label = "Axe", Kind = "ColdWeapon", Stack = 1, Cells = 3, Place = "Bottom", Hint = "Cuts down trees: click one. Also hits zombies." },
+			Wood = { Label = "Wood", Kind = "Wood", Stack = 3, Place = "Top", Hint = "Fuel for the train. Store it in the wagon behind the engine." },
 			CannedFood = { Label = "Canned food", Kind = "Food", Stack = 3, Place = "Quick4", Hint = "Takes away hunger." },
 			WaterBottle = { Label = "Water", Kind = "Food", Stack = 3, Place = "Quick5", Hint = "Takes away thirst." },
 			Gauze = { Label = "Gauze", Kind = "Medicine", Stack = 3, Place = "Cell1", Hint = "A bandage for wounds." },
@@ -361,11 +421,11 @@ return {
 			},
 			Flashlight = { Label = "Flashlight", Kind = "Gear", Stack = 1, Place = "Cell4", Hint = "Lights the way at night." },
 			Battery = { Label = "Battery", Kind = "Gear", Stack = 3, Place = "Cell5", Hint = "Power for the flashlight." },
-			-- These don't exist in the game yet, only their limits do. The number of
-			-- bullets in one Tool is in its "Count" attribute.
-			Axe = { Label = "Axe", Kind = "ColdWeapon", Stack = 1, Cells = 3, Place = "Bottom", Hint = "For trees and zombies." },
-			Wood = { Label = "Wood", Kind = "Wood", Stack = 3, Place = "Top", Hint = "Fuel for the train." },
-			Bullets = { Label = "Bullets", Kind = "Bullets", Stack = 200, Hint = "For the guns." },
+			-- All bullets in one cell are one Tool. Their number is in its "Count"
+			-- attribute.
+			PistolBullets = { Label = "Pistol bullets", Kind = "Bullets", Stack = 200, Place = "Cell10", Hint = "For the pistol." },
+			RifleBullets = { Label = "AK47 bullets", Kind = "Bullets", Stack = 200, Place = "Cell11", Hint = "For the AK47." },
+			ShotgunShells = { Label = "Shotgun shells", Kind = "Bullets", Stack = 200, Place = "Cell12", Hint = "For the shotgun." },
 		} :: { [string]: Packed },
 	},
 

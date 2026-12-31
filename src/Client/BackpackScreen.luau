@@ -18,7 +18,9 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local Ammo = require(Shared:WaitForChild("Ammo"))
 local Inventory = require(Shared:WaitForChild("Inventory"))
+local AmmoPanel = require(script.Parent.AmmoPanel)
 local ItemIcon = require(script.Parent.ItemIcon)
 local ItemUse = require(script.Parent.ItemUse)
 
@@ -116,6 +118,11 @@ local function getActionText(tool: Tool): (string, boolean)
 		end
 		return if item.Fills == "Hunger" then "Eat" elseif item.Fills == "Thirst" then "Drink" else "Use", true
 	end
+	if Config.Items[tool.Name].Kind == "Bullets" then
+		return "Reload", AmmoPanel.fits(tool.Name)
+	elseif Config.Items[tool.Name].Kind == "Wood" then
+		return "Fuel for the train", false
+	end
 	return if isInUse(tool) then "Put away" else "Take in hand", true
 end
 
@@ -124,6 +131,10 @@ local function getAbout(tool: Tool): string
 	local item = GameConfig.Items[tool.Name]
 	if item and item.Health then
 		about ..= ` +{item.Health} health.`
+	end
+	local weapon = GameConfig.Weapons[tool.Name]
+	if weapon and Ammo.usesBullets(weapon) then
+		about ..= ` {Ammo.getLoaded(tool)} of {weapon.Magazine} bullets inside.`
 	end
 	return about
 end
@@ -230,6 +241,11 @@ local function updateCells()
 			local total = Inventory.getTotal(tools)
 			button.Count.Visible = total > 1
 			button.Count.Text = `x{total}`
+			local weapon = GameConfig.Weapons[tool.Name]
+			if weapon and Ammo.usesBullets(weapon) then
+				button.Count.Visible = true
+				button.Count.Text = tostring(Ammo.getLoaded(tool))
+			end
 			if hasKeys and not cell.quick and keys[tool.Name] then
 				button.Key.Text = UserInputService:GetStringForKeyCode(keys[tool.Name].KeyCode)
 			end
@@ -537,6 +553,20 @@ local function onCharacter(character: Model)
 		if child:IsA("Tool") and not watched[child] then
 			watched[child] = true
 			child.AttributeChanged:Connect(update)
+			-- Its parts can arrive after the Tool itself; then the picture is drawn again.
+			child.DescendantAdded:Connect(function(part)
+				if part:IsA("BasePart") then
+					for _, cell in cells do
+						if cell.tool == child then
+							cell.name = nil
+						end
+					end
+					if chosenTool == child then
+						chosenTool = nil
+					end
+					update()
+				end
+			end)
 		end
 		update()
 	end

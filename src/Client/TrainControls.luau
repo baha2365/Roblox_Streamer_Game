@@ -2,7 +2,8 @@
 -- What the player does with the train: the panel for driving at the right of the
 -- screen, and round buttons on the doors, the coal, the wood and the fire. The
 -- character always walks there first. One press on coal or wood is the whole
--- job: take it, carry it to the engine and throw it into the fire.
+-- job: take it, carry it to the engine and throw it into the fire. With wood on the
+-- backpack there is also a button that stores all of it in the tender.
 -- A walk that leads through a closed door opens it, and it closes behind.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -11,24 +12,25 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("GameConfig")).Train
 local Train = require(Shared:WaitForChild("Train"))
+local Inventory = require(Shared:WaitForChild("Inventory"))
+local Work = require(Shared:WaitForChild("Work"))
 local ClickToMove = require(script.Parent.ClickToMove)
+local RoundButtons = require(script.Parent.RoundButtons)
 local Toast = require(script.Parent.Toast)
 local TrainRide = require(script.Parent.TrainRide)
 local TrainAction = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("TrainAction") :: RemoteFunction
 
+local shape, outline, roundButton = RoundButtons.shape, RoundButtons.outline, RoundButtons.create
+local countLabel, placeButton = RoundButtons.countLabel, RoundButtons.place
+local COLOR = RoundButtons.COLOR
 local rgb = Color3.fromRGB
 local WHITE = Color3.new(1, 1, 1)
-local COLOR = rgb(44, 46, 54)
 local CURRENT_COLOR = rgb(62, 142, 92)
 local STOP_COLOR = rgb(166, 58, 50)
 local FUEL_COLOR, LOW_COLOR = rgb(222, 146, 56), rgb(208, 66, 54)
-local WOOD_COLOR, WOOD_INSIDE = rgb(150, 102, 62), rgb(216, 176, 122)
 local COAL_COLOR = rgb(20, 20, 24)
 
-local BUTTON_SIZE, SMALL_BUTTON_SIZE = 56, 46 -- pixels at the normal zoom, and on a phone
-local BUTTON_MIN, BUTTON_MAX = 40, 68
 local SMALL_SCREEN = 500 -- pixels high; phones are lower than this
-local NORMAL_DISTANCE = 75
 local DOOR_SEE = 11 -- studs from which a door shows its button
 local FUEL_SEE = 24
 local DOOR_AHEAD = 4 -- studs before a door where the character stops to open it
@@ -95,6 +97,24 @@ local function fetchFuel(kind: string)
 	goAndDo(Train.getPlace("Tender", kind .. "Place"), function()
 		if try("Take", kind) then
 			feedFire()
+		end
+	end)
+end
+
+-- The wood on top of the backpack, which the button "Store wood" puts away
+local function getOwnWood(): number
+	return #Inventory.getSlot(player, "Top")
+end
+
+local function storeWood()
+	goAndDo(Train.getPlace("Tender", "WoodPlace"), function()
+		local before = getOwnWood()
+		local ok, reason = ask("Store")
+		if reason then
+			Toast.show(reason)
+		elseif ok then
+			local count = before - getOwnWood()
+			Toast.show(if count == 1 then "1 wood stored in the train" else `{count} woods stored in the train`)
 		end
 	end)
 end
@@ -183,94 +203,13 @@ local function waitForDoor(from: Vector3, points: { Vector3 }, index: number): b
 	return true
 end
 
----------------------------------------------------------------- icons
-
--- Sizes and places in percent of the button
-local function shape(parent: Instance, x: number, y: number, width: number, height: number, color: Color3, round: number, rotation: number?): Frame
-	local frame = Instance.new("Frame")
-	frame.Name = "Shape"
-	frame.AnchorPoint = Vector2.new(0.5, 0.5)
-	frame.Position = UDim2.fromScale(x / 100, y / 100)
-	frame.Size = UDim2.fromScale(width / 100, height / 100)
-	frame.Rotation = rotation or 0
-	frame.BackgroundColor3 = color
-	frame.BorderSizePixel = 0
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(round, 0)
-	corner.Parent = frame
-	frame.Parent = parent
-	return frame
-end
-
-local function outline(frame: Frame, color: Color3, thickness: number)
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = color
-	stroke.Thickness = thickness
-	stroke.Parent = frame
-end
-
-local function roundButton(gui: Instance, name: string): TextButton
-	local button = Instance.new("TextButton")
-	button.Name = name
-	button.Text = ""
-	button.AnchorPoint = Vector2.new(0.5, 0.5)
-	button.BackgroundColor3 = COLOR
-	button.BackgroundTransparency = 0.1
-	button.BorderSizePixel = 0
-	button.Visible = false
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0.5, 0)
-	corner.Parent = button
-	local stroke = Instance.new("UIStroke")
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Color = WHITE
-	stroke.Thickness = 2.5
-	stroke.Parent = button
-	button.Parent = gui
-	return button
-end
-
--- How many loads are left, at the lower right edge of a button
-local function countLabel(button: Instance): TextLabel
-	local label = Instance.new("TextLabel")
-	label.Name = "Count"
-	label.AnchorPoint = Vector2.new(0.5, 0.5)
-	label.Position = UDim2.fromScale(0.86, 0.86)
-	label.Size = UDim2.fromScale(0.44, 0.4)
-	label.BackgroundColor3 = WHITE
-	label.TextColor3 = COLOR
-	label.Font = Enum.Font.GothamBold
-	label.TextScaled = true
-	label.BorderSizePixel = 0
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0.5, 0)
-	corner.Parent = label
-	label.Parent = button
-	return label
-end
-
-local function placeButton(button: TextButton, position: Vector3?)
-	if not position then
-		button.Visible = false
-		return
-	end
-	local camera = workspace.CurrentCamera
-	local screen, visible = camera:WorldToViewportPoint(position)
-	button.Visible = visible
-	if visible then
-		local normal = if camera.ViewportSize.Y < SMALL_SCREEN then SMALL_BUTTON_SIZE else BUTTON_SIZE
-		local size = math.clamp(normal * NORMAL_DISTANCE / screen.Z, BUTTON_MIN, BUTTON_MAX)
-		button.Size = UDim2.fromOffset(size, size)
-		button.Position = UDim2.fromOffset(screen.X, screen.Y)
-	end
-end
-
 ---------------------------------------------------------------- the buttons on the train
 
 type DoorButton = { button: TextButton, door: BasePart, closed: Frame, open: Frame }
 local doorButtons: { DoorButton } = {}
 local fuelButtons: { [string]: { button: TextButton, count: TextLabel } } = {}
 local fireButton: TextButton
+local storeButton: TextButton
 
 local function createDoorButton(gui: ScreenGui, door: BasePart)
 	local button = roundButton(gui, "Door")
@@ -291,10 +230,7 @@ local function createButtons(gui: ScreenGui)
 	end
 	fuelButtons.Coal = { button = coal, count = countLabel(coal) }
 	local wood = roundButton(gui, "Wood")
-	for _, at in { { 33, 62 }, { 67, 62 }, { 50, 34 } } do
-		outline(shape(wood, at[1], at[2], 30, 30, WOOD_INSIDE, 0.5), WOOD_COLOR, 3)
-		shape(wood, at[1], at[2], 10, 10, WOOD_COLOR, 0.5)
-	end
+	RoundButtons.drawWood(wood)
 	fuelButtons.Wood = { button = wood, count = countLabel(wood) }
 	for kind, data in fuelButtons do
 		data.button.Activated:Connect(function()
@@ -307,6 +243,47 @@ local function createButtons(gui: ScreenGui)
 	shape(fireButton, 50, 65, 26, 26, rgb(255, 206, 92), 0.5)
 	shape(fireButton, 50, 54, 18, 18, rgb(255, 206, 92), 0.12, 45)
 	fireButton.Activated:Connect(feedFire)
+
+	storeButton = Instance.new("TextButton")
+	storeButton.Name = "StoreWood"
+	storeButton.AnchorPoint = Vector2.new(0.5, 1)
+	storeButton.Size = UDim2.fromOffset(0, 40)
+	storeButton.AutomaticSize = Enum.AutomaticSize.X
+	storeButton.BackgroundColor3 = CURRENT_COLOR
+	storeButton.BorderSizePixel = 0
+	storeButton.TextColor3 = WHITE
+	storeButton.Font = Enum.Font.GothamBold
+	storeButton.TextSize = 17
+	storeButton.Visible = false
+	local padding = Instance.new("UIPadding")
+	padding.PaddingLeft = UDim.new(0, 16)
+	padding.PaddingRight = UDim.new(0, 16)
+	padding.Parent = storeButton
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.5, 0)
+	corner.Parent = storeButton
+	local stroke = Instance.new("UIStroke")
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Color = WHITE
+	stroke.Thickness = 2.5
+	stroke.Parent = storeButton
+	storeButton.Parent = gui
+	storeButton.Activated:Connect(storeWood)
+end
+
+-- Above the button of the wood, which may be hidden if there is none in the tender
+local function updateStoreButton(isClose: boolean)
+	local character = player.Character
+	local count = if isClose then getOwnWood() else 0
+	local place = Train.getPlace("Tender", "WoodIcon")
+	storeButton.Visible = false
+	if count == 0 or not place or not character or Work.getTarget(character) then
+		return
+	end
+	local screen, visible = workspace.CurrentCamera:WorldToViewportPoint(place)
+	storeButton.Visible = visible
+	storeButton.Text = `Store wood ({count})`
+	storeButton.Position = UDim2.fromOffset(screen.X, screen.Y - 42)
 end
 
 local function updateButtons(feet: Vector3?)
@@ -327,6 +304,9 @@ local function updateButtons(feet: Vector3?)
 		local left = if train then (train:GetAttribute(kind) or 0) :: number else 0
 		local isClose = aboard and feet ~= nil and place ~= nil and flat(place - feet).Magnitude < FUEL_SEE
 		placeButton(data.button, if isClose and not carrying and left > 0 then place else nil)
+		if kind == "Wood" then
+			updateStoreButton(isClose and not carrying)
+		end
 		data.count.Text = tostring(left)
 	end
 	placeButton(fireButton, if aboard and feet and carrying then Train.getPlace("Engine", "FireIcon") else nil)
@@ -511,11 +491,7 @@ function TrainControls.start()
 	hud.ResetOnSpawn = false
 	createPanel(hud)
 	hud.Parent = playerGui
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "TrainButtons"
-	gui.ResetOnSpawn = false
-	gui.ScreenInsets = Enum.ScreenInsets.None -- the same area the camera draws on
-	gui.DisplayOrder = -1 -- below the other buttons
+	local gui = RoundButtons.createGui("TrainButtons")
 	createButtons(gui)
 	gui.Parent = playerGui
 	task.spawn(function()

@@ -1,7 +1,8 @@
 --!strict
 -- Where a Tool hangs on the backpack that a character wears. The places are
 -- attachments in the Body of the model: "Left", "Right", "Bottom" and "Top" on the
--- outside, and "Inside" (weapons with a long blade: "InsideBlade") under the lid.
+-- outside, and "Inside" (weapons with a long blade: "InsideBlade") under the lid. A
+-- Tool that would hang there the wrong way round has a "WornTurn" attribute.
 local ToolShape = require(script.Parent.ToolShape)
 
 local WornPlaces = {}
@@ -27,7 +28,8 @@ end
 -- Where the Handle is then, seen from the Body
 function WornPlaces.getHandle(body: BasePart, place: string, tool: Instance): CFrame?
 	local attachment = body:FindFirstChild(place) :: Attachment?
-	return attachment and attachment.CFrame * CFrame.new(-WornPlaces.getMiddle(tool))
+	local turn = (tool:GetAttribute("WornTurn") or CFrame.identity) :: CFrame
+	return attachment and attachment.CFrame * turn * CFrame.new(-WornPlaces.getMiddle(tool))
 end
 
 return WornPlaces

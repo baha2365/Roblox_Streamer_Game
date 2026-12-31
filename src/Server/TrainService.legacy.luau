@@ -11,7 +11,7 @@
 --
 -- Clients ask through Remotes.TrainAction:
 --   ("Throttle", -1..2)  ("Door", door, open, passing)  ("Take", "Coal" or "Wood")
---   ("Feed")  ("PutBack")
+--   ("Feed")  ("PutBack")  ("Store"): the wood on the backpack goes into the tender
 -- and get back if it worked, and if not, why.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -21,9 +21,13 @@ local RunService = game:GetService("RunService")
 local Areas = require(ReplicatedStorage.Shared.Areas)
 local Floors = require(ReplicatedStorage.Shared.Floors)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
+local Inventory = require(ReplicatedStorage.Shared.Inventory)
 local Train = require(ReplicatedStorage.Shared.Train)
+local Work = require(ReplicatedStorage.Shared.Work)
 local Hands = require(script.Parent.Hands)
+local WoodMotion = ReplicatedStorage.Remotes.WoodMotion
 local Config = GameConfig.Train
+local STORE_TIME = GameConfig.Trees.StoreTime
 
 local REACH = 9 -- studs from which a character can use something on the train
 local DOOR_REACH = 12
@@ -44,10 +48,11 @@ local smoke = train:FindFirstChild("Smoke", true) :: ParticleEmitter?
 local speed = 0
 local throttle = 0
 local fuel = Config.StartFuel
-local stock = { Coal = Config.Loads, Wood = Config.Loads }
+local stock = { Coal = Config.Loads, Wood = math.min(Config.StartWood, Config.Loads) }
 
 type Load = { kind: string, model: Model, token: Hands.Token, connections: { RBXScriptConnection } }
 local loads: { [Player]: Load } = {}
+local storing: { [Player]: boolean } = {}
 type Passing = { player: Player, since: number, throughSince: number? }
 local passing: { [BasePart]: Passing } = {}
 
@@ -347,6 +352,87 @@ local function feed(player: Player): (boolean, string?)
 	return true, nil
 end
 
+-- The box in the tender where the wood lies
+local function getWoodBox(): BasePart?
+	for _, part in (train:FindFirstChild("Tender") :: Model):GetDescendants() do
+		if part:IsA("BasePart") and part:GetAttribute("Fuel") == "Wood" then
+			return part
+		end
+	end
+	return nil
+end
+
+local function getWood(player: Player): Tool?
+	return Inventory.getSlot(player, "Top")[1]
+end
+
+-- Throws the wood on the backpack into the tender, one after the other. The movement
+-- is in Client.WoodMotions.
+local function storeAll(player: Player, character: Model): (boolean, string?)
+	local token = Hands.free(player)
+	if not token then
+		return false, nil
+	end
+	local box = getWoodBox()
+	Work.setTarget(character, box)
+	task.wait(0.25) -- to turn around
+	local count = 0
+	while true do
+		local _, _, body = getBody(player)
+		local wood = getWood(player)
+		if
+			not wood
+			or stock.Wood >= Config.Loads
+			or not Hands.has(player, token)
+			or character:GetAttribute("Action")
+			or not body
+			or not isNear(body, "Tender", "WoodPlace")
+		then
+			break
+		end
+		WoodMotion:FireAllClients(character, "Store", box)
+		task.wait(STORE_TIME * 0.3)
+		if not wood.Parent then
+			break -- lost meanwhile
+		end
+		wood:Destroy()
+		stock.Wood += 1
+		count += 1
+		task.wait(STORE_TIME * 0.6)
+		showStock("Wood")
+		task.wait(STORE_TIME * 0.1)
+	end
+	Work.setTarget(character, nil)
+	Hands.done(player, token)
+	if getWood(player) and stock.Wood >= Config.Loads then
+		return count > 0, "The wood storage is full"
+	end
+	return count > 0, nil
+end
+
+local function store(player: Player): (boolean, string?)
+	local character, _, body = getBody(player)
+	if not character or not body or storing[player] or character:GetAttribute("Action") then
+		return false, nil
+	elseif loads[player] then
+		return false, "My hands are full"
+	elseif not isNear(body, "Tender", "WoodPlace") then
+		return false, "That's too far away"
+	elseif not getWood(player) then
+		return false, "I have no wood. I can cut down a tree with the axe"
+	elseif stock.Wood >= Config.Loads then
+		return false, "The wood storage is full"
+	end
+	storing[player] = true
+	local called, ok, reason = pcall(storeAll, player, character)
+	storing[player] = nil
+	if not called then
+		warn(ok)
+		return false, nil
+	end
+	return ok, reason
+end
+
 ---------------------------------------------------------------- driving
 
 local function setThrottle(player: Player, value: any): (boolean, string?)
@@ -436,12 +522,11 @@ local function move(deltaTime: number)
 	end
 end
 
+-- The station has coal, but no wood.
 local function fill()
-	for kind in stock do
-		if stock[kind] < Config.Loads then
-			stock[kind] = Config.Loads
-			showStock(kind)
-		end
+	if stock.Coal < Config.Loads then
+		stock.Coal = Config.Loads
+		showStock("Coal")
 	end
 end
 
@@ -491,6 +576,7 @@ local actions: { [string]: (Player, ...any) -> (boolean, string?) } = {
 	Door = useDoor,
 	Take = take,
 	Feed = feed,
+	Store = store,
 	PutBack = function(player)
 		drop(player, true)
 		return true, nil

@@ -1,7 +1,8 @@
 --!strict
 -- The backpack that every character wears, and the player's wishes to move things
 -- in it. What is in its side spaces and below it can be seen on the model, and so
--- can weapons in quick cells if there is room, unless they are in the hand. The model comes off while the character sits or lies.
+-- can weapons in quick cells if there is room, unless they are in the hand. All the
+-- wood lies on top, in a bundle. The model comes off while the character sits or lies.
 -- The rules are in Server.Storage, the numbers in GameConfig.Backpack.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,7 +18,11 @@ local template = ServerStorage.Backpacks.MilitaryBackpack
 local STRAP_COLOR = Color3.fromRGB(70, 82, 46)
 local BUCKLE_COLOR = Color3.fromRGB(34, 36, 32)
 local TORSO_HEIGHT = 1.6 -- the backpack is made for a body with this upper torso
-local SHOWN = { "Left", "Right", "Bottom", "Top" }
+local SHOWN = { "Left", "Right", "Bottom" }
+local BUNDLE = { Vector3.new(0, 0.05, 0.3), Vector3.new(0, 0.05, -0.3), Vector3.new(0, 0.56, 0) } -- one place for each wood
+local LOG = 0.31 -- from the middle of a log to its bark
+local BANDS = { -0.6, 0.6 } -- where the straps go around them
+local BEND = math.rad(45) -- how much a strap bends from one piece to the next
 local CLOTHES = 0.2 -- how thick a jacket or another layer of clothes is
 local APPEARANCE_TIME = 5 -- seconds to wait for the clothes of an avatar
 
@@ -79,12 +84,14 @@ local function addStraps(model: Model, torso: BasePart)
 	strap("CrossBuckle", Vector3.new(0.2, 0.14, 0.08), across * CFrame.new(0, 0, -0.02), BUCKLE_COLOR, metal)
 end
 
--- A copy of a Tool that only shows how it looks, with its middle at the place.
-local function addCopy(model: Model, body: BasePart, tool: Tool, place: string): Model?
+-- A copy of a Tool that only shows how it looks, with its middle at the place, or
+-- this far from it.
+local function addCopy(model: Model, body: BasePart, tool: Tool, place: string, aside: Vector3?): Model?
 	local inside = WornPlaces.getHandle(body, place, tool)
 	if not inside then
 		return nil
 	end
+	inside += aside or Vector3.zero
 	local copy = Instance.new("Model")
 	copy.Name = tool.Name .. "Copy"
 	for _, part in tool:GetDescendants() do
@@ -104,6 +111,62 @@ local function addCopy(model: Model, body: BasePart, tool: Tool, place: string):
 	end
 	copy.Parent = model
 	return copy
+end
+
+-- The wood on top, with straps that hold it.
+local function addBundle(model: Model, body: BasePart, woods: { Tool }): Model
+	local bundle = Instance.new("Model")
+	bundle.Name = "WoodBundle"
+	bundle.Parent = model
+	for i, wood in woods do
+		if BUNDLE[i] then
+			addCopy(bundle, body, wood, "Top", BUNDLE[i])
+		end
+	end
+	local top = (body:FindFirstChild("Top") :: Attachment).CFrame
+	local function addPiece(x: number, from: Vector3, to: Vector3)
+		local part = Instance.new("Part")
+		part.Name = "BundleStrap"
+		part.Size = Vector3.new(0.14, 0.05, (to - from).Magnitude + 0.03)
+		part.Color = STRAP_COLOR
+		part.Material = Enum.Material.SmoothPlastic
+		makeLight(part)
+		local offset = top * CFrame.new(x, 0, 0) * CFrame.lookAt((from + to) / 2, to, Vector3.xAxis:Cross(to - from))
+		weld(part, body, offset)
+		part.CFrame = body.CFrame * offset
+		part.Parent = bundle
+	end
+	-- Each strap follows the outside of the logs: straight between two of them, and in
+	-- short pieces around each one.
+	local count = math.min(#woods, #BUNDLE)
+	local points: { Vector3 } = {}
+	for i = 1, count do
+		local here = BUNDLE[i]
+		local before = BUNDLE[if i == 1 then count else i - 1]
+		local after = BUNDLE[i % count + 1]
+		local first, last = 0, -2 * math.pi
+		if count > 1 then
+			local way = here - before
+			first = math.atan2(way.Y, way.Z) + math.pi / 2
+			way = after - here
+			last = math.atan2(way.Y, way.Z) + math.pi / 2
+			last = first - (first - last) % (2 * math.pi)
+		end
+		local steps = math.ceil((first - last) / BEND)
+		for step = 0, steps do
+			local angle = first + (last - first) * step / steps
+			table.insert(points, here + Vector3.new(0, math.sin(angle), math.cos(angle)) * LOG)
+		end
+	end
+	for _, x in BANDS do
+		for i, point in points do
+			local to = points[i % #points + 1]
+			if (to - point).Magnitude > 0.02 then
+				addPiece(x, point, to)
+			end
+		end
+	end
+	return bundle
 end
 
 local function onCharacter(player: Player, character: Model)
@@ -140,6 +203,8 @@ local function onCharacter(player: Player, character: Model)
 
 	local shown: { [string]: Tool } = {}
 	local copies: { [string]: Model } = {}
+	local bundle: Model? = nil
+	local woodCount = 0
 	local isWaiting = false
 	local function update()
 		isWaiting = false
@@ -162,6 +227,14 @@ local function onCharacter(player: Player, character: Model)
 					copies[slot] = addCopy(model, body, tool, slot) :: any
 				end
 			end
+		end
+		local woods = Inventory.getSlot(player, "Top")
+		if #woods ~= woodCount then
+			woodCount = #woods
+			if bundle then
+				bundle:Destroy()
+			end
+			bundle = if woodCount > 0 then addBundle(model, body, woods) else nil
 		end
 	end
 	local function updateSoon()

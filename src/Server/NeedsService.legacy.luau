@@ -10,15 +10,19 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterPlayer = game:GetService("StarterPlayer")
 
 local Config = require(ReplicatedStorage.Shared.GameConfig).Needs
+local Work = require(ReplicatedStorage.Shared.Work)
 
 local FULL = 100
 local STEP_TIME = 0.5 -- seconds between two updates
 local WALKING_SPEED = 2 -- studs per second; slower than this counts as standing
 
+-- Cutting trees and carrying wood is as tiring as walking.
 local function isWalking(character: Model, humanoid: Humanoid): boolean
 	local root = humanoid.RootPart
 	if not root or character:GetAttribute("Action") then
 		return false -- on furniture
+	elseif Work.getTarget(character) then
+		return true
 	end
 	local velocity = root.AssemblyLinearVelocity
 	return Vector2.new(velocity.X, velocity.Z).Magnitude > WALKING_SPEED

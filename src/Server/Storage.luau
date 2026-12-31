@@ -70,6 +70,32 @@ function Storage.give(player: Player, tool: Tool, holder: Instance?): boolean
 	end
 end
 
+-- Takes this many bullets out of the backpack, from the smallest pile first, so that
+-- cells become free. Returns how many there were.
+function Storage.takeBullets(player: Player, name: string, amount: number): number
+	local piles: { Tool } = {}
+	for _, tool in Inventory.getTools(player) do
+		if tool.Name == name then
+			table.insert(piles, tool)
+		end
+	end
+	table.sort(piles, function(a, b)
+		return Inventory.getCount(a) < Inventory.getCount(b)
+	end)
+	local taken = 0
+	for _, tool in piles do
+		local count = Inventory.getCount(tool)
+		local part = math.min(count, amount - taken)
+		taken += part
+		if part >= count then
+			tool:Destroy()
+		else
+			tool:SetAttribute("Count", count - part)
+		end
+	end
+	return taken
+end
+
 -- Moves everything in one place to another. Onto the same kind of things it
 -- fills up the stack, and with one other thing it changes places.
 function Storage.move(player: Player, from: string, to: string): boolean

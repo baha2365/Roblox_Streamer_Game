@@ -1,6 +1,7 @@
 --!strict
 -- Uses the things in the backpack: weapons are taken in the hand or put away, food,
--- drinks and medicines are used, and the flashlight and batteries are taken. Comes
+-- drinks and medicines are used, the flashlight and batteries are taken, and bullets go
+-- into the gun in the hand. Comes
 -- from the quick cells with the keys 1 to 5, from the backpack screen (see
 -- Client.BackpackScreen), and from the actions in Inputs.ItemContext that have the
 -- name of a thing, such as "Knife". Says why, if it isn't possible now.
@@ -11,6 +12,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local Inventory = require(Shared:WaitForChild("Inventory"))
 local ItemNeeds = require(Shared:WaitForChild("ItemNeeds"))
+local Ammo = require(Shared:WaitForChild("Ammo"))
+local AmmoPanel = require(script.Parent.AmmoPanel)
 local FlashlightPanel = require(script.Parent.FlashlightPanel)
 local Toast = require(script.Parent.Toast)
 
@@ -41,6 +44,18 @@ function ItemUse.use(name: string, slot: string?)
 	local tool = if isHeld and held then held else Inventory.pick(player, name, slot)
 	if not tool then
 		Toast.show(`{GameConfig.Backpack.Items[name].Label}: I have none left`)
+		return
+	end
+	if GameConfig.Backpack.Items[name].Kind == "Wood" then
+		Toast.show("Store it in the train, in the wagon behind the engine")
+		return
+	elseif GameConfig.Backpack.Items[name].Kind == "Bullets" then
+		if AmmoPanel.fits(name) then
+			AmmoPanel.reload()
+		else
+			local gun = Ammo.getGun(name)
+			Toast.show(if gun then `Take the {GameConfig.Backpack.Items[gun].Label} first` else "There is no gun for these")
+		end
 		return
 	end
 	if GameConfig.Weapons[name] then

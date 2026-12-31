@@ -1,9 +1,10 @@
 --!strict
--- Lets characters hold a knife ready in front of them and strike with it: a stab
--- and a slash, by turns. Works for every weapon with Melee in GameConfig.Weapons.
+-- Lets characters hold a knife or an axe ready in front of them and strike with it.
+-- STYLES has the movements of every weapon with Melee in GameConfig.Weapons; one
+-- without its own moves like the knife. A tree is cut with both hands.
 -- The right hand follows a point in front of the chest (inverse kinematics), so
--- the legs keep walking, also backwards. Runs on every client, for all
--- characters.
+-- the legs keep walking, also backwards. The left one goes to the "SecondHand"
+-- attachment of the Tool when it helps. Runs on every client, for all characters.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -12,7 +13,7 @@ local Weapons = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("G
 
 local SHOULDER = 0.89 -- positions are for a body with shoulders this far out
 
--- One moment of a strike. The hand is seen from the right shoulder; the knife
+-- One moment of a strike. The hand is seen from the right shoulder; the weapon
 -- points where the frame looks. Turn is how far the chest turns to the left and
 -- lean how far it bends forward, to reach the zombie, in radians.
 type Key = { time: number, hand: CFrame, turn: number, lean: number }
@@ -37,27 +38,75 @@ local function key(
 	}
 end
 
-local REST = key(0, Vector3.new(-0.2, -0.65, -0.95), 18, 22, 0, 0, 0)
-local function rest(time: number): Key
-	return { time = time, hand = REST.hand, turn = REST.turn, lean = REST.lean }
+-- A movement starts from wherever the hand is, so its keys begin with the first
+-- place to go to.
+type Style = {
+	rest: Key,
+	strikes: { { Key } }, -- by turns
+	hitTime: number, -- seconds from the start of a strike to the moment it hits
+	trailTime: number, -- seconds the blade leaves a trail in a strike
+}
+
+local KNIFE_REST = key(0, Vector3.new(-0.2, -0.65, -0.95), 18, 22, 0, 0, 0)
+local AXE_REST = key(0, Vector3.new(-0.15, -0.8, -0.8), 28, 58, 0, 0, 0)
+
+local function restAt(rest: Key, time: number): Key
+	return { time = time, hand = rest.hand, turn = rest.turn, lean = rest.lean }
 end
 
-local STRIKES: { { Key } } = {
-	{ -- stab
-		REST,
-		key(0.1, Vector3.new(-0.3, 0.15, -2.15), 4, 0, 0, 42, 28),
-		key(0.18, Vector3.new(-0.3, 0.15, -2.15), 4, 0, 0, 42, 28),
-		rest(0.42),
+local STYLES: { [string]: Style } = {
+	Knife = {
+		rest = KNIFE_REST,
+		hitTime = 0.1,
+		trailTime = 0.24,
+		strikes = {
+			{ -- stab
+				key(0.1, Vector3.new(-0.3, 0.15, -2.15), 4, 0, 0, 42, 28),
+				key(0.18, Vector3.new(-0.3, 0.15, -2.15), 4, 0, 0, 42, 28),
+				restAt(KNIFE_REST, 0.42),
+			},
+			{ -- slash, from the right to the left
+				key(0.07, Vector3.new(0.45, 0.25, -1.1), -50, 20, 60, -20, 0),
+				key(0.15, Vector3.new(-0.3, 0.1, -2), 15, 0, 75, 30, 26),
+				key(0.23, Vector3.new(-1.15, -0.35, -1.25), 75, -8, 75, 40, 16),
+				restAt(KNIFE_REST, 0.45),
+			},
+		},
 	},
-	{ -- slash, from the right to the left
-		REST,
-		key(0.07, Vector3.new(0.45, 0.25, -1.1), -50, 20, 60, -20, 0),
-		key(0.15, Vector3.new(-0.3, 0.1, -2), 15, 0, 75, 30, 26),
-		key(0.23, Vector3.new(-1.15, -0.35, -1.25), 75, -8, 75, 40, 16),
-		rest(0.45),
+	Axe = {
+		rest = AXE_REST,
+		hitTime = 0.3,
+		trailTime = 0.42,
+		strikes = {
+			{ -- from above
+				key(0.2, Vector3.new(-0.1, 0.95, -0.25), 5, 115, 0, -12, -8),
+				key(0.3, Vector3.new(-0.35, 0.1, -1.5), 8, 0, 0, 25, 24),
+				key(0.42, Vector3.new(-0.4, -0.55, -1.35), 10, -28, 0, 28, 30),
+				restAt(AXE_REST, 0.85),
+			},
+			{ -- from the right to the left
+				key(0.2, Vector3.new(0.6, 0.35, -0.3), -85, 30, -60, -35, 0),
+				key(0.3, Vector3.new(-0.2, 0.05, -1.5), 0, 0, -75, 20, 18),
+				key(0.42, Vector3.new(-1.0, -0.35, -1.1), 70, -10, -75, 42, 14),
+				restAt(AXE_REST, 0.85),
+			},
+		},
 	},
 }
-local TRAIL_TIME = 0.24 -- seconds the blade leaves a trail in a strike
+
+-- One stroke at a tree. The times are parts of the whole stroke, which ends with
+-- the hit: the axe comes out of the wood, goes back over the shoulder and swings.
+local CHOP: { Key } = {
+	key(0.12, Vector3.new(-0.05, -1.85, -0.8), 0, -12, -80, 26, 28),
+	key(0.36, Vector3.new(0.45, -0.9, -0.5), -65, 5, -70, -10, 10),
+	key(0.62, Vector3.new(0.4, 0.3, -0.25), -120, 32, -40, -42, -4),
+	key(0.74, Vector3.new(0.4, 0.35, -0.2), -128, 34, -40, -46, -4),
+	key(0.88, Vector3.new(0.5, -0.9, -0.5), -60, 4, -75, -8, 14),
+	key(1, Vector3.new(-0.05, -1.85, -0.8), 0, -12, -80, 26, 28),
+	key(1.25, Vector3.new(-0.05, -1.85, -0.8), 0, -12, -80, 26, 28),
+	restAt(AXE_REST, 1.75),
+}
+local CHOP_TRAIL = 0.78 -- the blade leaves a trail from here to the hit
 
 type Hold = {
 	tool: Tool,
@@ -70,15 +119,21 @@ type Hold = {
 	waist: any,
 	neck: any,
 	trail: Trail?,
-	strike: number, -- which one of STRIKES
-	strikeTime: number,
+	style: Style,
+	left: IKControl?,
+	leftTarget: Attachment?,
+	leftAmount: number, -- how far the left hand helps, 0 to 1
+	strike: number, -- which one of its strikes
+	keys: { Key }, -- of the movement now, or the last one
+	start: number,
+	length: number, -- seconds for a time of 1 in the keys
+	isChopping: boolean,
+	from: Key, -- where the hand was at the start
+	last: Key, -- and where it is now
 }
 local holds: { [Model]: Hold } = {}
 
 local KnifeHold = {}
-
--- Seconds from the start of a strike to the moment it hits.
-KnifeHold.HIT_TIME = 0.1
 
 local function release(character: Model)
 	local hold = holds[character]
@@ -88,9 +143,35 @@ local function release(character: Model)
 	holds[character] = nil
 	hold.control:Destroy()
 	hold.target:Destroy()
+	if hold.left and hold.leftTarget then
+		hold.left:Destroy()
+		hold.leftTarget:Destroy()
+	end
 	if hold.trail then
 		hold.trail.Enabled = false
 	end
+end
+
+-- For the left hand, if the Tool has a place for it
+local function reachLeft(character: Model, humanoid: Humanoid, chest: BasePart, tool: Tool): (IKControl?, Attachment?)
+	local arm = character:FindFirstChild("LeftUpperArm")
+	local hand = character:FindFirstChild("LeftGripAttachment", true)
+	if not arm or not hand or not tool:FindFirstChild("SecondHand", true) then
+		return nil, nil
+	end
+	local target = Instance.new("Attachment")
+	target.Name = "SecondHandTarget"
+	target.Parent = chest
+	local control = Instance.new("IKControl")
+	control.Name = "SecondHandHold"
+	control.Type = Enum.IKControlType.Position
+	control.ChainRoot = arm
+	control.EndEffector = hand
+	control.Target = target
+	control.SmoothTime = 0
+	control.Weight = 0
+	control.Parent = humanoid
+	return control, target
 end
 
 local function grab(character: Model, humanoid: Humanoid, tool: Tool)
@@ -116,6 +197,8 @@ local function grab(character: Model, humanoid: Humanoid, tool: Tool)
 	control.Parent = humanoid
 
 	local head = character:FindFirstChild("Head")
+	local style = STYLES[tool.Name] or STYLES.Knife
+	local left, leftTarget = reachLeft(character, humanoid, chest, tool)
 	holds[character] = {
 		tool = tool,
 		control = control,
@@ -127,32 +210,58 @@ local function grab(character: Model, humanoid: Humanoid, tool: Tool)
 		waist = chest:FindFirstChild("Waist"),
 		neck = head and head:FindFirstChild("Neck"),
 		trail = tool:FindFirstChildWhichIsA("Trail", true),
-		strike = #STRIKES, -- the first strike is a stab
-		strikeTime = -math.huge,
+		style = style,
+		left = left,
+		leftTarget = leftTarget,
+		leftAmount = 0,
+		strike = 0,
+		keys = { style.rest },
+		start = 0,
+		length = 1,
+		isChopping = false,
+		from = style.rest,
+		last = style.rest,
 	}
 end
 
-local function getPose(keys: { Key }, time: number): (CFrame, number, number)
-	for i = 2, #keys do
-		local from, to = keys[i - 1], keys[i]
+local function getPose(first: Key, keys: { Key }, time: number): Key
+	local from = first
+	for _, to in keys do
 		if time < to.time then
 			local x = math.clamp((time - from.time) / (to.time - from.time), 0, 1)
 			x = x * x * (3 - 2 * x)
-			return from.hand:Lerp(to.hand, x), math.lerp(from.turn, to.turn, x), math.lerp(from.lean, to.lean, x)
+			return {
+				time = 0,
+				hand = from.hand:Lerp(to.hand, x),
+				turn = math.lerp(from.turn, to.turn, x),
+				lean = math.lerp(from.lean, to.lean, x),
+			}
 		end
+		from = to
 	end
-	local last = keys[#keys]
-	return last.hand, last.turn, last.lean
+	return restAt(from, 0)
 end
 
--- The amount is less than 1 while the knife comes out of the backpack or goes back.
-local function pose(hold: Hold, amount: number)
+-- The amount is less than 1 while the weapon comes out of the backpack or goes back.
+local function pose(hold: Hold, amount: number, deltaTime: number)
 	hold.control.Weight = amount
-	local time = os.clock() - hold.strikeTime
-	local hand, turn, lean = getPose(STRIKES[hold.strike], time)
-	-- The knife goes where the body faces, however the animation turns the chest.
+	local time = (os.clock() - hold.start) / hold.length
+	local now = getPose(hold.from, hold.keys, time)
+	hold.last = now
+	local hand, turn, lean = now.hand, now.turn, now.lean
+	-- The weapon goes where the body faces, however the animation turns the chest.
 	local ahead = hold.chest.CFrame:ToObjectSpace(hold.root.CFrame).Rotation
 	hold.target.CFrame = CFrame.new(hold.shoulder) * ahead * (hand.Rotation + hand.Position * hold.scale)
+
+	local second = hold.tool:FindFirstChild("SecondHand", true) :: Attachment?
+	if hold.left and hold.leftTarget and second then
+		local isHelping = hold.isChopping and time < hold.keys[#hold.keys].time
+		local wanted = if isHelping then 1 else 0
+		hold.leftAmount += (wanted - hold.leftAmount) * math.min(1, deltaTime * 12)
+		hold.leftTarget.CFrame = hold.target.CFrame * hold.tool.Grip:ToObjectSpace(second.CFrame)
+		hold.left.Weight = hold.leftAmount * amount
+	end
+
 	if hold.waist then
 		hold.waist.Transform = CFrame.Angles(-lean, 0, 0) * CFrame.Angles(0, turn, 0) * hold.waist.Transform
 	end
@@ -160,12 +269,14 @@ local function pose(hold: Hold, amount: number)
 		hold.neck.Transform = CFrame.Angles(0, -turn, 0) * CFrame.Angles(lean, 0, 0) * hold.neck.Transform
 	end
 	if hold.trail then
-		hold.trail.Enabled = time < TRAIL_TIME
+		hold.trail.Enabled = if hold.isChopping
+			then time > CHOP_TRAIL and time < 1
+			else hold.strike > 0 and time < hold.style.trailTime
 	end
 end
 
 -- Call this every frame before the physics step, where joints can be posed.
-function KnifeHold.update()
+function KnifeHold.update(deltaTime: number)
 	for _, player in Players:GetPlayers() do
 		local character = player.Character
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -184,7 +295,7 @@ function KnifeHold.update()
 			hold = holds[character]
 		end
 		if hold then
-			pose(hold, WeaponMotions.getHoldAmount(character))
+			pose(hold, WeaponMotions.getHoldAmount(character), deltaTime)
 		end
 	end
 	for character in holds do
@@ -194,11 +305,30 @@ function KnifeHold.update()
 	end
 end
 
-function KnifeHold.strike(character: Model)
+local function begin(hold: Hold, keys: { Key }, length: number, isChopping: boolean)
+	hold.from = hold.last
+	hold.keys = keys
+	hold.start = os.clock()
+	hold.length = length
+	hold.isChopping = isChopping
+end
+
+-- Returns the seconds until it hits.
+function KnifeHold.strike(character: Model): number
+	local hold = holds[character]
+	if not hold then
+		return 0
+	end
+	hold.strike = hold.strike % #hold.style.strikes + 1
+	begin(hold, hold.style.strikes[hold.strike], 1, false)
+	return hold.style.hitTime
+end
+
+-- One stroke at a tree, which hits after this many seconds.
+function KnifeHold.chop(character: Model, length: number)
 	local hold = holds[character]
 	if hold then
-		hold.strike = hold.strike % #STRIKES + 1
-		hold.strikeTime = os.clock()
+		begin(hold, CHOP, length, true)
 	end
 end
 
