@@ -88,7 +88,7 @@ return {
 		Smoothing = 14, -- higher is snappier
 
 		-- The camera's focus point can't leave this area (X and Z).
-		BoundsMin = Vector2.new(-242, -132),
+		BoundsMin = Vector2.new(-660, -132),
 		BoundsMax = Vector2.new(242, 290), -- the railway is at Z = 160
 	},
 
@@ -276,10 +276,12 @@ return {
 		LostDistance = 60, -- he stays where he is when nobody is this near
 		TrainDistance = 30, -- this close to the train he gets on by himself
 		Mechanic = "Gus",
+		CityEntrance = Vector3.new(-236, 0, 50), -- where the road from the airport ends
 
 		-- What the player should do, at the top of the screen. {time} is what is left of
 		-- the repair.
 		Goals = {
+			City = "Follow the road to the city",
 			Search = "Look for other survivors",
 			Follow = "Bring Gus to the train station",
 			Repair = "Gus is repairing the train: {time}",
@@ -289,6 +291,11 @@ return {
 		-- What they say: who, and the words. "You" is the player's own character.
 		Talks = {
 			Start = {
+				{ "You", "It is morning. The airport is empty, and the pistol has no bullets left." },
+				{ "You", "My wife and my daughter got away. I will find them, I promise." },
+				{ "You", "I can't do this alone. The city is close, just down the road." },
+			},
+			City = {
 				{ "You", "The whole city is full of them. But I can't be the only one left." },
 				{ "You", "They sleep by day. I should look for other people while it is light." },
 			},
@@ -334,7 +341,8 @@ return {
 	},
 
 	-- The weapons every character starts with. The first one is in the hand.
-	-- Everything else has to be found, see Loot.
+	-- Everything else has to be found, see Loot. To let the player keep the pistol of
+	-- the opening cutscene, add "Pistol" here, and PistolBullets below.
 	StartingWeapons = { "Knife" },
 
 	-- How long the character needs to take a weapon out of the backpack and to put it

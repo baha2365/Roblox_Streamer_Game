@@ -106,7 +106,7 @@ local function getTargets(): { BasePart }
 	local roots = {}
 	for _, player in Players:GetPlayers() do
 		local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-		if humanoid and humanoid.Health > 0 and humanoid.RootPart then
+		if humanoid and humanoid.Health > 0 and humanoid.RootPart and not player:GetAttribute("Watching") then
 			table.insert(roots, humanoid.RootPart)
 		end
 	end

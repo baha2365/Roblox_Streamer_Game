@@ -10,6 +10,7 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("GameConfig")).DayNight
 local DayCycle = require(Shared:WaitForChild("DayCycle"))
+local Cutscene = require(script.Parent.Cutscene)
 local Toast = require(script.Parent.Toast)
 
 local rgb = Color3.fromRGB
@@ -58,7 +59,7 @@ local function connectLight()
 	end
 
 	RunService.PreRender:Connect(function()
-		local clock = DayCycle.getClock()
+		local clock = Cutscene.clock or DayCycle.getClock()
 		local darkness = if clock < 12
 			then 1 - smooth(clock, MORNING_FROM, MORNING_TO)
 			else smooth(clock, EVENING_FROM, EVENING_TO)

@@ -6,6 +6,7 @@ local CollectionService = game:GetService("CollectionService")
 local RunService = game:GetService("RunService")
 
 local Floors = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Floors"))
+local Cutscene = require(script.Parent.Cutscene)
 local FloorView = require(script.Parent.FloorView)
 local SunBlocker = require(script.Parent.SunBlocker)
 
@@ -64,6 +65,9 @@ local function getFixed(wall: Model): Fixed | false
 end
 
 local function update()
+	if Cutscene.isPlaying then
+		return
+	end
 	FloorView.update()
 	local cameraPosition = workspace.CurrentCamera.CFrame.Position
 	for _, wall in CollectionService:GetTagged(WALL_TAG) do

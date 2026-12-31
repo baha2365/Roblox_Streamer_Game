@@ -99,6 +99,10 @@ local function onCharacter(character: Model)
 		if humanoid.Health <= 0 or not character:IsDescendantOf(workspace) then
 			return
 		end
+		local player = Players:GetPlayerFromCharacter(character)
+		if player and player:GetAttribute("Watching") then
+			continue -- the opening cutscene, see OpeningService
+		end
 		step(character, humanoid, time)
 	end
 end

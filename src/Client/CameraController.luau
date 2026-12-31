@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.GameConfig).Camera
+local Cutscene = require(script.Parent.Cutscene)
 local SeeThrough = require(script.Parent.SeeThrough)
 local TrainRide = require(script.Parent.TrainRide)
 local context = ReplicatedStorage:WaitForChild("Inputs"):WaitForChild("GameplayContext")
@@ -117,6 +118,9 @@ local function getLowness(): number
 end
 
 local function update(dt: number)
+	if Cutscene.isPlaying then
+		return
+	end
 	local camera = workspace.CurrentCamera
 	camera.CameraType = Enum.CameraType.Scriptable
 

@@ -19,15 +19,19 @@ local function getThing(part: Instance): Instance?
 	local city = workspace:FindFirstChild("City")
 	local rural = workspace:FindFirstChild("Rural")
 	local land = rural and rural:FindFirstChild("Land")
+	local airport = workspace:FindFirstChild("Airport")
 	if part.Name == "Guard" then
 		return nil -- a fence, which is low
 	end
 	local thing: Instance? = part
-	while thing and thing.Parent ~= city and thing.Parent ~= land do
+	while thing and thing.Parent ~= city and thing.Parent ~= land and thing.Parent ~= airport do
 		if thing:IsA("Model") and string.find(thing.Name, "Tree") then
 			return thing -- in the garden
 		end
 		thing = thing.Parent
+	end
+	if thing and thing.Parent == airport and thing.Name ~= "Lamp" and thing.Name ~= "Mast" then
+		return nil -- too big to fade as a whole
 	end
 	return if thing and thing:IsA("Model") then thing else nil
 end
@@ -45,7 +49,7 @@ function SeeThrough.update(focus: Vector3, eye: Vector3, isFlat: boolean, deltaT
 	local inWay: { [Instance]: boolean } = {}
 	if isFlat then
 		local things: { Instance } = {}
-		for name, child in { City = false, TestMap = "Items", Rural = "Land" } :: { [string]: any } do
+		for name, child in { City = false, Airport = false, TestMap = "Items", Rural = "Land" } :: { [string]: any } do
 			local folder = workspace:FindFirstChild(name)
 			folder = if folder and child then folder:FindFirstChild(child) else folder
 			if folder then

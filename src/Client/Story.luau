@@ -10,6 +10,7 @@ local RunService = game:GetService("RunService")
 
 local BackAway = require(script.Parent.BackAway)
 local ClickToMove = require(script.Parent.ClickToMove)
+local Cutscene = require(script.Parent.Cutscene)
 local FloorView = require(script.Parent.FloorView)
 local RoundButtons = require(script.Parent.RoundButtons)
 local Toast = require(script.Parent.Toast)
@@ -356,6 +357,7 @@ end
 ---------------------------------------------------------------- goal and marker
 
 local isStarted = false -- the first words are said
+local inCity = false -- the player has come from the airport
 
 local function getMechanic(): BasePart?
 	for _, model in CollectionService:GetTagged("Survivor") do
@@ -367,7 +369,8 @@ local function getMechanic(): BasePart?
 end
 
 local function updateGoal()
-	local text = if isStarted then Config.Goals[Stage.getStage()] else nil
+	local stage = Stage.getStage()
+	local text = if isStarted then Config.Goals[if stage == "Search" and not inCity then "City" else stage] else nil
 	goalLabel.Visible = text ~= nil
 	if text then
 		goalLabel.Text = string.gsub(text, "{time}", Stage.formatTime(Stage.getRepairLeft()))
@@ -378,7 +381,9 @@ end
 local function getMarked(feet: Vector3): (string?, Vector3?)
 	local stage = Stage.getStage()
 	local gus = getMechanic()
-	if stage == "Search" and gus and isStarted then
+	if stage == "Search" and not inCity then
+		return if isStarted then "City" else nil, Config.CityEntrance + Vector3.new(0, 8, 0)
+	elseif stage == "Search" and gus and isStarted then
 		local distance = (gus.Position - feet).Magnitude
 		if distance < Config.HearDistance or os.clock() - startedAt > Config.HintTime then
 			talk("Hint")
@@ -459,6 +464,14 @@ local function update()
 	if not feet or not isStarted or Stage.getStage() ~= "Search" then
 		return
 	end
+	if not inCity then
+		if feet.X < Config.CityEntrance.X then
+			return
+		end
+		inCity = true
+		startedAt = os.clock()
+		talk("City")
+	end
 	if TrainRide.isAboard() then
 		talk("Shelter")
 	end
@@ -484,6 +497,7 @@ function Story.start()
 		while (player :: any).Presence ~= Enum.PlayerPresence.Connected or not ClickToMove.getFeet() do
 			task.wait(0.2)
 		end
+		Cutscene.waitForEnd()
 		task.wait(1)
 		startedAt = os.clock()
 		if Stage.getStage() == "Search" then
