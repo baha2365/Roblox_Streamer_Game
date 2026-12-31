@@ -29,6 +29,14 @@ export type Area = {
 	StationX: number,
 	Zombies: { Asleep: number, MaxAlive: number, SpawnInterval: number },
 }
+export type Packed = {
+	Label: string,
+	Kind: string,
+	Stack: number,
+	Cells: number?,
+	Place: string?,
+	Hint: string,
+}
 export type Item = {
 	Label: string,
 	Motion: string,
@@ -236,9 +244,16 @@ return {
 		ReturnDistance = 200,
 	},
 
-	-- The weapons every character starts with, in the order of the buttons. The
-	-- first one is in the hand. The keys are in ReplicatedStorage.Inputs.GunContext.
+	-- The weapons every character starts with. The first one is in the hand.
 	StartingWeapons = { "Pistol", "AK47", "Shotgun", "Knife" },
+
+	-- How long the character needs to take a weapon out of the backpack and to put it
+	-- back, in seconds. It can't shoot meanwhile. Switching is all three together.
+	WeaponMotion = {
+		ReachTime = 0.45, -- the hand goes to the weapon
+		PullTime = 0.6, -- the weapon comes to the front
+		PutTime = 0.65, -- the weapon goes to its place
+	},
 
 	-- One entry per weapon, under the name of its Tool in ServerStorage.Weapons.
 	--   Range: studs from which the character shoots; also the white circle
@@ -301,9 +316,58 @@ return {
 		AimTime = 0.4, -- seconds to turn to a new zombie before the first shot
 	},
 
-	-- The food, drinks and medicines every character starts with, in the order of
-	-- the 4, 5, 7, 8, 9 keys (6 is the knife).
+	-- The food, drinks and medicines every character starts with
 	StartingItems = { "CannedFood", "WaterBottle", "Gauze", "Ethanol", "Vitamins" },
+	-- How many of them, and of the StartingGear below. One of each that isn't here.
+	StartingCounts = { CannedFood = 3, WaterBottle = 3, Battery = 2 } :: { [string]: number },
+
+	-- The backpack that every character wears. It has Cells cells, named "Cell1",
+	-- "Cell2" and so on, and these four spaces around them. The Quick cells, "Quick1"
+	-- and so on, are at the bottom of the screen and belong to the keys 1 to 5. A cell
+	-- holds anything except wood; a space holds only its own kind of things.
+	Backpack = {
+		Cells = 12,
+		Columns = 3,
+		Quick = 5,
+		Spaces = {
+			Top = { Label = "Wood", Kind = "Wood" },
+			Left = { Label = "Long gun", Kind = "LongGun" },
+			Right = { Label = "Long gun", Kind = "LongGun" },
+			Bottom = { Label = "Axe or knife", Kind = "ColdWeapon" },
+		} :: { [string]: { Label: string, Kind: string } },
+
+		-- What can be in the backpack, under the name of its Tool.
+		--   Stack: how many of them fit in one cell or space
+		--   Cells: how many cells a big one covers in the backpack, in a row or a
+		--     column; 1 without it. In a space or a quick cell it always covers one
+		--   Place: where a new one goes if there is room; otherwise it goes to the
+		--     first place that takes it
+		--   Hint: what the backpack screen says about it
+		Items = {
+			Pistol = { Label = "Pistol", Kind = "Gun", Stack = 1, Cells = 2, Place = "Quick1", Hint = "Short range. Shoots by itself." },
+			AK47 = { Label = "AK47", Kind = "LongGun", Stack = 1, Cells = 3, Place = "Quick2", Hint = "Long range and very fast." },
+			Shotgun = { Label = "Shotgun", Kind = "LongGun", Stack = 1, Cells = 3, Place = "Quick3", Hint = "Slow, but strong up close." },
+			Knife = { Label = "Knife", Kind = "ColdWeapon", Stack = 1, Cells = 2, Place = "Bottom", Hint = "For zombies that come very close." },
+			CannedFood = { Label = "Canned food", Kind = "Food", Stack = 3, Place = "Quick4", Hint = "Takes away hunger." },
+			WaterBottle = { Label = "Water", Kind = "Food", Stack = 3, Place = "Quick5", Hint = "Takes away thirst." },
+			Gauze = { Label = "Gauze", Kind = "Medicine", Stack = 3, Place = "Cell1", Hint = "A bandage for wounds." },
+			Ethanol = { Label = "Ethanol", Kind = "Medicine", Stack = 3, Place = "Cell2", Hint = "Cleans wounds." },
+			Vitamins = {
+				Label = "Vitamins",
+				Kind = "Medicine",
+				Stack = 3,
+				Place = "Cell3",
+				Hint = "Full energy, and health grows faster for a while.",
+			},
+			Flashlight = { Label = "Flashlight", Kind = "Gear", Stack = 1, Place = "Cell4", Hint = "Lights the way at night." },
+			Battery = { Label = "Battery", Kind = "Gear", Stack = 3, Place = "Cell5", Hint = "Power for the flashlight." },
+			-- These don't exist in the game yet, only their limits do. The number of
+			-- bullets in one Tool is in its "Count" attribute.
+			Axe = { Label = "Axe", Kind = "ColdWeapon", Stack = 1, Cells = 3, Place = "Bottom", Hint = "For trees and zombies." },
+			Wood = { Label = "Wood", Kind = "Wood", Stack = 3, Place = "Top", Hint = "Fuel for the train." },
+			Bullets = { Label = "Bullets", Kind = "Bullets", Stack = 200, Hint = "For the guns." },
+		} :: { [string]: Packed },
+	},
 
 	-- Above this much hunger or thirst the character refuses to eat or drink.
 	FullEnough = 99,
@@ -357,6 +421,23 @@ return {
 			GrowthTime = 2 * 60,
 		},
 	} :: { [string]: Item },
+
+	-- What every character also has from the start, under the names of the Tools in
+	-- ServerStorage.Items.
+	StartingGear = { "Flashlight", "Battery" },
+
+	-- The flashlight, which only uses its battery while it shines.
+	Flashlight = {
+		BatteryTime = 10 * 60, -- real seconds from 100% to 0%
+		SwitchTime = 3, -- seconds to put another battery in
+		LowCharge = 20, -- percent at which a warning is shown
+		FlickerCharge = 4, -- and at which the light begins to flicker
+		Range = 60, -- studs; Roblox allows no more than 60
+		Angle = 60, -- degrees, how wide the light is
+		Brightness = 6,
+		Tilt = 12, -- degrees it points down, so the ground ahead is lit
+		Color = Color3.fromRGB(255, 241, 214),
+	},
 
 	-- To use your own animation, publish it and put its id here. The originals
 	-- are in ServerStorage.AnimationSources.

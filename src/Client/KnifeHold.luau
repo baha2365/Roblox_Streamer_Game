@@ -7,6 +7,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local WeaponMotions = require(script.Parent.WeaponMotions)
 local Weapons = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig")).Weapons
 
 local SHOULDER = 0.89 -- positions are for a body with shoulders this far out
@@ -144,7 +145,9 @@ local function getPose(keys: { Key }, time: number): (CFrame, number, number)
 	return last.hand, last.turn, last.lean
 end
 
-local function pose(hold: Hold)
+-- The amount is less than 1 while the knife comes out of the backpack or goes back.
+local function pose(hold: Hold, amount: number)
+	hold.control.Weight = amount
 	local time = os.clock() - hold.strikeTime
 	local hand, turn, lean = getPose(STRIKES[hold.strike], time)
 	-- The knife goes where the body faces, however the animation turns the chest.
@@ -181,7 +184,7 @@ function KnifeHold.update()
 			hold = holds[character]
 		end
 		if hold then
-			pose(hold)
+			pose(hold, WeaponMotions.getHoldAmount(character))
 		end
 	end
 	for character in holds do

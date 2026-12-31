@@ -22,6 +22,7 @@ local Areas = require(ReplicatedStorage.Shared.Areas)
 local Floors = require(ReplicatedStorage.Shared.Floors)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Train = require(ReplicatedStorage.Shared.Train)
+local Hands = require(script.Parent.Hands)
 local Config = GameConfig.Train
 
 local REACH = 9 -- studs from which a character can use something on the train
@@ -45,7 +46,7 @@ local throttle = 0
 local fuel = Config.StartFuel
 local stock = { Coal = Config.Loads, Wood = Config.Loads }
 
-type Load = { kind: string, model: Model, tool: Tool?, connections: { RBXScriptConnection } }
+type Load = { kind: string, model: Model, token: Hands.Token, connections: { RBXScriptConnection } }
 local loads: { [Player]: Load } = {}
 type Passing = { player: Player, since: number, throughSince: number? }
 local passing: { [BasePart]: Passing } = {}
@@ -277,16 +278,11 @@ local function drop(player: Player, putBack: boolean)
 		;(stock :: any)[kind] = math.min((stock :: any)[kind] + 1, Config.Loads)
 		showStock(kind)
 	end
-	local character, humanoid = getBody(player)
+	local character = getBody(player)
 	if character then
 		character:SetAttribute("Carrying", nil)
 	end
-	local tool = load.tool
-	if character and humanoid and tool and tool.Parent == player:FindFirstChildOfClass("Backpack") then
-		if not character:FindFirstChildOfClass("Tool") then
-			humanoid:EquipTool(tool)
-		end
-	end
+	Hands.done(player, load.token)
 end
 
 local function take(player: Player, kind: any): (boolean, string?)
@@ -304,10 +300,13 @@ local function take(player: Player, kind: any): (boolean, string?)
 	elseif fuel > Config.FuelMax * 0.97 then
 		return false, "The fire has enough fuel"
 	end
-	local tool = character:FindFirstChildOfClass("Tool")
-	humanoid:UnequipTools()
-	local model = createLoad(character, humanoid, kind)
+	local token = Hands.free(player) -- takes a moment, so some things may be different now
+	if not token then
+		return false, nil
+	end
+	local model = if not loads[player] and stock[kind] > 0 then createLoad(character, humanoid, kind) else nil
 	if not model then
+		Hands.done(player, token)
 		return false, nil
 	end
 	stock[kind] -= 1
@@ -315,7 +314,7 @@ local function take(player: Player, kind: any): (boolean, string?)
 	local load: Load = {
 		kind = kind,
 		model = model,
-		tool = if tool and GameConfig.Weapons[tool.Name] then tool else nil,
+		token = token,
 		connections = {},
 	}
 	loads[player] = load

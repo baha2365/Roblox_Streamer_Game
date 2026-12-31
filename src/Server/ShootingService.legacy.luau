@@ -129,7 +129,8 @@ local function think(character: Model)
 	local head = character:FindFirstChild("Head") :: BasePart?
 	local tool = character:FindFirstChildOfClass("Tool")
 	local weapon = tool and GameConfig.Weapons[tool.Name]
-	if not humanoid or humanoid.Health <= 0 or not root or not head or not weapon then
+	local isMoving = character:GetAttribute("WeaponMotion") -- taking it out or putting it back
+	if not humanoid or humanoid.Health <= 0 or not root or not head or not weapon or isMoving then
 		aim.value.Value = nil -- the gun is away while using furniture
 		return
 	end

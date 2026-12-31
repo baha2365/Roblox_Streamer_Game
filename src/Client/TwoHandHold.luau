@@ -6,6 +6,8 @@
 -- every shot. Runs on every client, for all characters.
 local Players = game:GetService("Players")
 
+local WeaponMotions = require(script.Parent.WeaponMotions)
+
 -- The chest turns a bit to the right, so the left hand reaches the front.
 local TWIST = math.rad(30)
 -- The right hand from the right shoulder, on a body whose shoulders are 0.89
@@ -107,7 +109,10 @@ local function grab(character: Model, humanoid: Humanoid, tool: Tool, grip: Atta
 	}
 end
 
-local function pose(hold: Hold)
+-- The amount is less than 1 while the gun comes out of the backpack or goes back.
+local function pose(hold: Hold, amount: number)
+	hold.right.Weight = amount
+	hold.left.Weight = amount
 	local since = os.clock() - hold.shotTime
 	local kick = math.clamp(1 - since / KICK_TIME, 0, 1) ^ 2
 	-- The gun points where the body faces, however the animation turns the chest.
@@ -124,10 +129,10 @@ local function pose(hold: Hold)
 	hold.leftTarget.CFrame = hand * slide * hold.reach
 
 	if hold.waist then
-		hold.waist.Transform = CFrame.Angles(0, -TWIST, 0) * hold.waist.Transform
+		hold.waist.Transform = CFrame.Angles(0, -TWIST * amount, 0) * hold.waist.Transform
 	end
 	if hold.neck then
-		hold.neck.Transform = CFrame.Angles(0, TWIST, 0) * hold.neck.Transform
+		hold.neck.Transform = CFrame.Angles(0, TWIST * amount, 0) * hold.neck.Transform
 	end
 end
 
@@ -151,7 +156,7 @@ function TwoHandHold.update()
 			hold = holds[character]
 		end
 		if hold then
-			pose(hold)
+			pose(hold, WeaponMotions.getHoldAmount(character))
 		end
 	end
 	for character in holds do
